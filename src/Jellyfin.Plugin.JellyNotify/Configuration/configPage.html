@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>JellyNotify</title>
+</head>
+<body>
+<div id="JellyNotifyPage" data-role="page" class="page type-interior pluginConfigurationPage">
+    <div data-role="content">
+        <div class="content-primary">
+            <style>
+                #JellyNotifyPage .jnSection { margin-bottom: 2.5em; }
+                #JellyNotifyPage .jnResult { min-height: 1.4em; margin: .4em 0; }
+                #JellyNotifyPage code { word-break: break-all; user-select: all; }
+                #JellyNotifyPage table { width: 100%; border-collapse: collapse; }
+                #JellyNotifyPage td { padding: .4em .5em; border-bottom: 1px solid rgba(128,128,128,.25); vertical-align: top; }
+            </style>
+            <h1>JellyNotify</h1>
+            <p>Tells your users when their requests are ready to watch. Connect a request app, add webhooks, or turn on the built-in wishlist. You can combine them.</p>
+            <p id="jnStatus" class="fieldDescription"></p>
+
+            <form id="jnForm">
+                <div class="jnSection">
+                    <h2>Seerr, Overseerr or Jellyseerr</h2>
+                    <p>Easiest setup: enter the address and API key (Settings, General). JellyNotify checks for finished requests by itself.</p>
+                    <div class="inputContainer"><input is="emby-input" type="url" id="SeerrUrl" label="Server address" placeholder="http://localhost:5055"></div>
+                    <div class="inputContainer"><input is="emby-input" type="password" id="SeerrApiKey" label="API key" autocomplete="off"></div>
+                    <button is="emby-button" type="button" class="raised jnTest" data-source="seerr"><span>Test connection</span></button>
+                    <p class="jnResult" id="seerrResult"></p>
+                </div>
+
+                <div class="jnSection">
+                    <h2>Ombi</h2>
+                    <div class="inputContainer"><input is="emby-input" type="url" id="OmbiUrl" label="Server address" placeholder="http://localhost:3579"></div>
+                    <div class="inputContainer"><input is="emby-input" type="password" id="OmbiApiKey" label="API key" autocomplete="off"></div>
+                    <button is="emby-button" type="button" class="raised jnTest" data-source="ombi"><span>Test connection</span></button>
+                    <p class="jnResult" id="ombiResult"></p>
+                </div>
+
+                <div class="jnSection">
+                    <h2>Behavior</h2>
+                    <div class="inputContainer"><input is="emby-input" type="number" id="PollSeconds" label="Check request apps every (seconds)" min="30" max="3600"></div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="number" id="WaitForLibraryMinutes" label="Wait for the title to appear in the library (minutes)" min="0" max="10080">
+                        <div class="fieldDescription">The popup is sent as soon as Jellyfin has the title, or after this time. 0 sends at once.</div>
+                    </div>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="NotifyPartial"><span>Notify when a series is partly available</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="NotifyDeclined"><span>Notify about declined requests</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="NativeMessages"><span>Also send a short message to TV and native apps that are open</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="EnableWishlist"><span>Built-in wishlist: users can wish for titles without a request app</span></label>
+                    <div class="inputContainer"><input is="emby-input" type="number" id="WishesPerUser" label="Open wishes per user" min="1" max="500"></div>
+                    <div class="inputContainer">
+                        <label class="textareaLabel" for="UserMapping">User mapping</label>
+                        <textarea is="emby-textarea" id="UserMapping" class="textarea-mono" rows="3"></textarea>
+                        <div class="fieldDescription">Only needed when names differ. One per line: name in the request app = Jellyfin user name.</div>
+                    </div>
+                </div>
+
+                <div class="jnSection">
+                    <h2>Appearance</h2>
+                    <div class="selectContainer"><select is="emby-select" id="DefaultTheme" label="Default theme"></select></div>
+                    <div class="selectContainer"><select is="emby-select" id="DefaultLayout" label="Default popup style"></select></div>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="AllowUserAppearance"><span>Users may choose their own theme and style</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="InjectScript"><span>Add the bell and popups to the web interface</span></label>
+                </div>
+
+                <button is="emby-button" type="submit" class="raised button-submit block"><span>Save</span></button>
+            </form>
+
+            <div class="jnSection">
+                <h2>Webhooks (optional)</h2>
+                <p>Webhooks deliver instantly and cover Sonarr, Radarr, bots and scripts. Replace the host with an address the sending app can reach. Keep the token private.</p>
+                <p>Token: <code id="jnToken"></code></p>
+                <table>
+                    <tr><td>Seerr family</td><td><code id="hookSeerr"></code><br>Put the token in "Authorization Header".</td></tr>
+                    <tr><td>Ombi</td><td><code id="hookOmbi"></code><br>Put the token in "Application Token".</td></tr>
+                    <tr><td>Radarr</td><td><code id="hookRadarr"></code><br>"On File Import". Requires request tags in Seerr.</td></tr>
+                    <tr><td>Sonarr</td><td><code id="hookSonarr"></code><br>"On File Import". Requires request tags in Seerr.</td></tr>
+                    <tr><td>Anything else</td><td><code id="hookGeneric"></code><br>POST JSON: <code>{"user":"alice","title":"Dune","type":"movie","tmdbId":438631}</code></td></tr>
+                </table>
+                <button is="emby-button" type="button" class="raised" id="jnNewToken"><span>Create a new token</span></button>
+            </div>
+
+            <div class="jnSection">
+                <h2>Send a message</h2>
+                <div class="selectContainer"><select is="emby-select" id="jnRecipient" label="Recipient"></select></div>
+                <div class="inputContainer"><input is="emby-input" type="text" id="jnTitle" label="Title" maxlength="120"></div>
+                <div class="inputContainer"><input is="emby-input" type="text" id="jnMessage" label="Message" maxlength="1000"></div>
+                <button is="emby-button" type="button" class="raised" id="jnSend"><span>Send</span></button>
+                <p class="jnResult" id="sendResult"></p>
+            </div>
+
+            <div class="jnSection">
+                <h2>Wishlist</h2>
+                <table id="jnWishes"></table>
+            </div>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '3b8a51d4-6f0e-4c7a-9d2b-8e14f5a0c6b7';
+            var page = document.querySelector('#JellyNotifyPage');
+            var texts = ['SeerrUrl', 'SeerrApiKey', 'OmbiUrl', 'OmbiApiKey', 'UserMapping', 'DefaultTheme', 'DefaultLayout'];
+            var numbers = ['PollSeconds', 'WaitForLibraryMinutes', 'WishesPerUser'];
+            var checks = ['NotifyPartial', 'NotifyDeclined', 'NativeMessages', 'EnableWishlist', 'AllowUserAppearance', 'InjectScript'];
+            var themes = ['jellyfin', 'midnight', 'amoled', 'daylight', 'neon', 'sunset', 'forest'];
+            var layouts = ['spotlight', 'toast', 'banner', 'sheet'];
+            var q = function (id) { return page.querySelector('#' + id); };
+
+            function request(method, path, body) {
+                var options = { type: method, url: ApiClient.getUrl('JellyNotify/Admin/' + path) };
+                if (body) { options.data = JSON.stringify(body); options.contentType = 'application/json'; }
+                if (method === 'GET' || path === 'Test' || path === 'Broadcast') { options.dataType = 'json'; }
+                return ApiClient.ajax(options);
+            }
+
+            function option(select, value, label) {
+                var node = document.createElement('option');
+                node.value = value;
+                node.textContent = label;
+                select.appendChild(node);
+            }
+
+            function hooks(token) {
+                var base = ApiClient.getUrl('JellyNotify/Webhook/');
+                q('jnToken').textContent = token;
+                q('hookSeerr').textContent = base + 'seerr';
+                q('hookOmbi').textContent = base + 'ombi';
+                q('hookRadarr').textContent = base + 'radarr?token=' + token;
+                q('hookSonarr').textContent = base + 'sonarr?token=' + token;
+                q('hookGeneric').textContent = base + 'generic?token=' + token;
+            }
+
+            function load() {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    texts.concat(numbers).forEach(function (name) { q(name).value = config[name] === null || config[name] === undefined ? '' : config[name]; });
+                    checks.forEach(function (name) { q(name).checked = !!config[name]; });
+                    hooks(config.WebhookToken);
+                    Dashboard.hideLoadingMsg();
+                });
+                status(true);
+            }
+
+            function status(fillUsers) {
+                request('GET', 'Status').then(function (s) {
+                    var lines = ['Version ' + s.version + '. ' + s.sent + ' notifications, ' + s.unread + ' unread, ' + s.waiting + ' waiting for the library.'];
+                    Object.keys(s.sources).forEach(function (name) {
+                        lines.push(name + ': ' + (s.sources[name].ok ? '' : 'error. ') + s.sources[name].message);
+                    });
+                    if (s.unmatched.length) { lines.push('No Jellyfin user found for: ' + s.unmatched.join(', ') + '. Add them to the user mapping.'); }
+                    q('jnStatus').textContent = lines.join(' ');
+
+                    if (fillUsers) {
+                        var select = q('jnRecipient');
+                        select.textContent = '';
+                        option(select, '', 'Everyone');
+                        s.users.forEach(function (u) { option(select, u.id, u.name); });
+                    }
+
+                    var table = q('jnWishes');
+                    table.textContent = '';
+                    if (!s.wishes.length) { table.insertRow().insertCell().textContent = 'No wishes yet.'; }
+                    s.wishes.forEach(function (wish) {
+                        var row = table.insertRow();
+                        row.insertCell().textContent = wish.title + (wish.year ? ' (' + wish.year + ')' : '') + (wish.note ? ' - ' + wish.note : '');
+                        row.insertCell().textContent = wish.user + ', ' + wish.mediaType + ', ' + wish.status;
+                        var actions = row.insertCell();
+                        (wish.status === 'open' ? ['fulfilled', 'declined', 'delete'] : ['delete']).forEach(function (action) {
+                            var b = document.createElement('button');
+                            b.type = 'button';
+                            b.className = 'emby-button button-link';
+                            b.style.marginRight = '1em';
+                            b.textContent = { fulfilled: 'Done', declined: 'Decline', delete: 'Delete' }[action];
+                            b.addEventListener('click', function () {
+                                request('POST', 'Wishes/' + wish.id, { status: action }).then(function () { status(false); });
+                            });
+                            actions.appendChild(b);
+                        });
+                    });
+                });
+            }
+
+            themes.forEach(function (t) { option(q('DefaultTheme'), t, t.charAt(0).toUpperCase() + t.slice(1)); });
+            layouts.forEach(function (t) { option(q('DefaultLayout'), t, t.charAt(0).toUpperCase() + t.slice(1)); });
+
+            page.addEventListener('pageshow', load);
+
+            q('jnForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    texts.forEach(function (name) { config[name] = q(name).value.trim(); });
+                    numbers.forEach(function (name) { config[name] = parseInt(q(name).value, 10) || 0; });
+                    checks.forEach(function (name) { config[name] = q(name).checked; });
+                    ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                        request('POST', 'Sync').then(function () { window.setTimeout(function () { status(false); }, 4000); });
+                    });
+                });
+                return false;
+            });
+
+            page.querySelectorAll('.jnTest').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    var source = button.getAttribute('data-source');
+                    var prefix = source === 'seerr' ? 'Seerr' : 'Ombi';
+                    var result = q(source + 'Result');
+                    result.textContent = 'Testing...';
+                    request('POST', 'Test', { source: source, url: q(prefix + 'Url').value.trim(), apiKey: q(prefix + 'ApiKey').value.trim() })
+                        .then(function (answer) { result.textContent = answer.message; }, function () { result.textContent = 'The test failed.'; });
+                });
+            });
+
+            q('jnNewToken').addEventListener('click', function () {
+                Dashboard.confirm('Existing webhooks stop working until you update them.', 'Create a new token?', function (ok) {
+                    if (ok) { request('POST', 'Token').then(load); }
+                });
+            });
+
+            q('jnSend').addEventListener('click', function () {
+                request('POST', 'Broadcast', { title: q('jnTitle').value, message: q('jnMessage').value, userId: q('jnRecipient').value })
+                    .then(function (answer) {
+                        q('sendResult').textContent = answer.message;
+                        if (answer.ok) { q('jnTitle').value = ''; q('jnMessage').value = ''; }
+                    });
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>

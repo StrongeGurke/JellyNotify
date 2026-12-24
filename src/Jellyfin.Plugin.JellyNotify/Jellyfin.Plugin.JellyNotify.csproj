@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <JellyfinAbi Condition="'$(JellyfinAbi)' == ''">12</JellyfinAbi>
+    <PluginBaseVersion Condition="'$(PluginBaseVersion)' == ''">1.0.0</PluginBaseVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(JellyfinAbi)' == '10.11'">
+    <TargetFramework>net9.0</TargetFramework>
+    <JellyfinPackageVersion>10.11.0</JellyfinPackageVersion>
+    <PluginRevision>0</PluginRevision>
+    <DefineConstants>$(DefineConstants);JELLYFIN_1011</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(JellyfinAbi)' == '12'">
+    <TargetFramework>net10.0</TargetFramework>
+    <JellyfinPackageVersion>12.0.0</JellyfinPackageVersion>
+    <PluginRevision>1</PluginRevision>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RootNamespace>Jellyfin.Plugin.JellyNotify</RootNamespace>
+    <AssemblyName>Jellyfin.Plugin.JellyNotify</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Version>$(PluginBaseVersion).$(PluginRevision)</Version>
+    <AssemblyVersion>$(PluginBaseVersion).$(PluginRevision)</AssemblyVersion>
+    <FileVersion>$(PluginBaseVersion).$(PluginRevision)</FileVersion>
+    <Authors>JellyNotify contributors</Authors>
+    <Product>JellyNotify</Product>
+    <Description>Tells Jellyfin users when their requests are ready to watch.</Description>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/StrongeGurke/JellyNotify</RepositoryUrl>
+    <DebugType>none</DebugType>
+    <IsPackable>false</IsPackable>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Jellyfin.Controller" Version="$(JellyfinPackageVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Configuration\configPage.html" />
+    <EmbeddedResource Include="Web\client.js" />
+    <EmbeddedResource Include="Web\client.css" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unit" />
+  </ItemGroup>
+</Project>
