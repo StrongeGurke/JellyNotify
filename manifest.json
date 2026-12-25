@@ -3,6 +3,22 @@
     "guid": "3b8a51d4-6f0e-4c7a-9d2b-8e14f5a0c6b7",
     "versions": [
       {
+        "version": "1.1.0.1",
+        "changelog": "Release 1.1.0",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/StrongeGurke/JellyNotify/releases/download/v1.1.0/jellynotify_1.1.0.1_jellyfin-12.zip",
+        "checksum": "259e6947d7b916ccaa38bda01cd08c0c",
+        "timestamp": "2026-12-25T00:09:51Z"
+      },
+      {
+        "version": "1.1.0.0",
+        "changelog": "Release 1.1.0",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/StrongeGurke/JellyNotify/releases/download/v1.1.0/jellynotify_1.1.0.0_jellyfin-10.11.zip",
+        "checksum": "68a34e0c938e591213b153a7ca84a98c",
+        "timestamp": "2026-12-25T00:09:36Z"
+      },
+      {
         "version": "1.0.0.1",
         "changelog": "Release 1.0.0",
         "targetAbi": "12.0.0.0",
