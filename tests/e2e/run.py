@@ -125,8 +125,8 @@ def run(abi, plugin_dir, work, tag, keep):
     add_movie("Sintel", 2010, 45745)
     add_movie("Big Buck Bunny", 2008, 10378)
 
-    state = {"seerr": [], "ombiMovies": [], "ombiShows": [],
-             "titles": {"45745": "Sintel", "10378": "Big Buck Bunny", "133701": "Tears of Steel"}}
+    state = {"seerr": [], "ombiMovies": [], "ombiShows": [], "seasons": [[1, 5], [2, 3]],
+             "titles": {"45745": "Sintel", "10378": "Big Buck Bunny", "133701": "Tears of Steel", "70523": "Dark"}}
 
     def publish():
         with open(os.path.join(data, "state.json.tmp"), "w") as handle:
@@ -210,6 +210,9 @@ def run(abi, plugin_dir, work, tag, keep):
     sync()
     ok("and stays quiet on the next check", titles() == [], titles())
 
+    # Seerr knows no details of number 3, and of the series in number 4 only the other season is there.
+    state["seerr"].append(seerr_request(3, 999999, alice))
+    state["seerr"].append(dict(seerr_request(4, 70523, alice, media_status=4, kind="tv"), seasons=[{"seasonNumber": 2, "status": 2}]))
     state["seerr"].append(seerr_request(2, 10378, alice))
     publish()
     sync()
@@ -217,6 +220,7 @@ def run(abi, plugin_dir, work, tag, keep):
     ok("a finished Seerr request is announced with its library item",
        note["title"] == "Big Buck Bunny" and note["itemId"] and note["kind"] == "available", note)
     ok("others do not see it", titles("admin") == [])
+    ok("a season that is not there yet is not announced", "Dark" not in titles(), titles())
     sync()
     ok("it is announced once", len(titles()) == 1, titles())
 
@@ -263,6 +267,17 @@ def run(abi, plugin_dir, work, tag, keep):
     other = next(w for w in wishes if w["title"] == "Something Else")
     jf.api("/JellyNotify/Admin/Wishes/" + other["id"], "POST", {"status": "declined"})
     ok("the admin can decline a wish", "Something Else" in titles())
+
+    policy = jf.api("/Users/" + alice)["Policy"]
+    jf.api("/Users/%s/Policy" % alice, "POST", dict(policy, EnableAllFolders=False, EnabledFolders=[]))
+    jf.login("alice")
+    ok("the test user sees no films now", len(movies()) == 0)
+    secret = jf.api("/JellyNotify/Me/Wishes", "POST", {"title": "Sintel", "mediaType": "movie"})
+    ok("the wishlist does not reveal titles the user may not see", secret["ok"] and not secret.get("itemId"), secret)
+    wish = next(w for w in jf.api("/JellyNotify/Me")["wishes"] if w["title"] == "Sintel")
+    jf.api("/JellyNotify/Me/Wishes/" + wish["id"], "DELETE")
+    jf.login("admin")
+    jf.api("/Users/%s/Policy" % alice, "POST", policy)
 
     add_movie("Tears of Steel", 2012, 133701)
     add_movie("Elephants Dream", 2006, 9761)

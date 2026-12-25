@@ -39,25 +39,39 @@ public sealed class Worker : BackgroundService
         while (!stoppingToken.IsCancellationRequested)
         {
             var requested = await _wake.WaitAsync(Tick, stoppingToken).ConfigureAwait(false);
-            try
+            if (requested || DateTime.UtcNow >= nextPoll)
             {
-                if (requested || DateTime.UtcNow >= nextPoll)
-                {
-                    await _sources.SyncAsync(stoppingToken).ConfigureAwait(false);
-                    nextPoll = DateTime.UtcNow.AddSeconds(Math.Clamp(Plugin.Instance!.Configuration.PollSeconds, 30, 3600));
-                }
+                await RunAsync(() => _sources.SyncAsync(stoppingToken), stoppingToken).ConfigureAwait(false);
+                nextPoll = DateTime.UtcNow.AddSeconds(Math.Clamp(Plugin.Instance!.Configuration.PollSeconds, 30, 3600));
+            }
 
-                if (requested || DateTime.UtcNow >= nextLibraryCheck)
-                {
-                    _notifier.ProcessPending();
-                    _notifier.ProcessWishes();
-                    nextLibraryCheck = DateTime.UtcNow.AddSeconds(30);
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            if (requested || DateTime.UtcNow >= nextLibraryCheck)
             {
-                _logger.LogError(ex, "JellyNotify background work failed");
+                await RunAsync(_notifier.ProcessPending, stoppingToken).ConfigureAwait(false);
+                await RunAsync(_notifier.ProcessWishes, stoppingToken).ConfigureAwait(false);
+                nextLibraryCheck = DateTime.UtcNow.AddSeconds(30);
             }
+        }
+    }
+
+    private Task RunAsync(Action work, CancellationToken stoppingToken) => RunAsync(
+        () =>
+        {
+            work();
+            return Task.CompletedTask;
+        },
+        stoppingToken);
+
+    /// <summary>A failure must not keep the other work from being done.</summary>
+    private async Task RunAsync(Func<Task> work, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await work().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "JellyNotify background work failed");
         }
     }
 }

@@ -34,7 +34,13 @@ public static partial class Text
     public static string Limit(string? value, int length)
     {
         var text = (value ?? string.Empty).Trim();
-        return text.Length <= length ? text : text[..length];
+        if (text.Length <= length)
+        {
+            return text;
+        }
+
+        // Half an emoji is not valid text.
+        return char.IsHighSurrogate(text[length - 1]) ? text[..(length - 1)] : text[..length];
     }
 
     [GeneratedRegex(@"\((19\d\d|20\d\d)\)$")]

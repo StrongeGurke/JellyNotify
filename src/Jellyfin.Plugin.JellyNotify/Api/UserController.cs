@@ -181,7 +181,7 @@ public partial class UserController : ControllerBase
             return Ok(new { ok = false, message = "Please enter a title." });
         }
 
-        if (_media.Find(null, type, title, year, null, null, null) is { } existing)
+        if (_media.Find(userId, null, type, title, year, null, null, null) is { } existing)
         {
             return Ok(new { ok = false, message = "Good news: this is already in the library.", itemId = existing.ToString("N") });
         }
@@ -202,7 +202,11 @@ public partial class UserController : ControllerBase
             s.Wishes.Add(new Wish { UserId = userId, Title = title, MediaType = type, Year = year, Note = Text.Limit(request.Note, 300) });
             return null;
         });
-        _live.Touch(userId);
+        if (message is null)
+        {
+            _live.Touch(userId);
+        }
+
         return Ok(new { ok = message is null, message = message ?? "Added to your wishlist." });
     }
 

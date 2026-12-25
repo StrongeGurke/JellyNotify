@@ -17,8 +17,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"pageInfo": {"results": len(state["seerr"])}, "results": state["seerr"]})
         match = re.match(r"/api/v1/(movie|tv)/(\d+)$", path)
         if match:
-            title = state["titles"].get(match.group(2), "Unknown")
-            return self.reply(200, {"title": title} if match.group(1) == "movie" else {"name": title})
+            title = state["titles"].get(match.group(2))
+            if title is None:
+                return self.reply(500, {"message": "Unable to retrieve it."})
+            seasons = [{"seasonNumber": number, "status": status} for number, status in state["seasons"]]
+            return self.reply(200, {"title": title} if match.group(1) == "movie" else {"name": title, "mediaInfo": {"seasons": seasons}})
         if path == "/api/v1/Request/movie":
             return self.reply(200, state["ombiMovies"])
         if path == "/api/v1/Request/tv":

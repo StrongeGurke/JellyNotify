@@ -115,7 +115,7 @@ public class AdminController : ControllerBase
 
         if (request.Status == "delete")
         {
-            _store.Write(s => s.Wishes.RemoveAll(w => w.Id == id));
+            _notifier.DeleteWish(id);
             return NoContent();
         }
 
