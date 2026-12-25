@@ -110,7 +110,7 @@
       if (limit) { return 'Mehr als ' + limit[1] + ' offene Wünsche sind nicht möglich.'; }
       text = Object.prototype.hasOwnProperty.call(DE, text) ? DE[text] : text;
     }
-    return text.replace(/\{(\d)\}/g, function (_, i) { return values[i]; });
+    return text.replace(/\{(\d)\}/g, function (all, i) { return i < values.length ? values[i] : all; });
   }
 
   function when(value) {
@@ -174,8 +174,9 @@
   /* ---------- popup ---------- */
 
   function busy() {
-    var hash = window.location.hash;
-    return /#!?\/video/.test(hash) || /login|selectserver|wizard/.test(hash) || !!document.querySelector('.videoPlayerContainer');
+    // Only the page itself, not what somebody searches for.
+    var route = window.location.hash.split('?')[0];
+    return /#!?\/video/.test(route) || /login|selectserver|wizard/.test(route) || !!document.querySelector('.videoPlayerContainer');
   }
 
   /** What is still fading out makes room for what opens now. */
@@ -357,6 +358,7 @@
   function openPanel() {
     if (panel) { closePanel(); return; }
     closePopup();
+    draft.answer = null;
     sweep();
     var scrim = dress(el('div', 'jn-scrim'));
     scrim.addEventListener('click', closePanel);
@@ -451,7 +453,7 @@
       data.notifications = [];
       updateBadge();
       render();
-      call('DELETE', 'Me/Notifications').catch(function () {});
+      call('DELETE', 'Me/Notifications').catch(refresh);
     }));
     parent.appendChild(bar);
     var group = null;
@@ -494,6 +496,9 @@
     return wrap;
   }
 
+  /** The wish somebody is typing. It outlives a redraw of the panel. */
+  var draft = {};
+
   function renderWishes(parent) {
     var form = el('form');
     var title = el('input');
@@ -513,6 +518,11 @@
     var extra = el('input');
     extra.type = 'text';
     extra.maxLength = 300;
+    var inputs = { title: title, mediaType: type, year: year, note: extra };
+    Object.keys(inputs).forEach(function (name) {
+      if (draft[name]) { inputs[name].value = draft[name]; }
+      inputs[name].addEventListener('input', function () { draft[name] = inputs[name].value; });
+    });
     form.appendChild(field(t('Title'), title));
     form.appendChild(field(t('Type'), type));
     form.appendChild(field(t('Year (optional)'), year));
@@ -520,23 +530,25 @@
     var submit = el('button', 'jn-btn jn-btn--primary', t('Add wish'));
     submit.type = 'submit';
     form.appendChild(submit);
-    var result = el('p', 'jn-note');
+    var result = el('p', 'jn-note', draft.answer ? t(draft.answer) : null);
     result.setAttribute('role', 'status');
     form.appendChild(result);
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       submit.disabled = true;
-      call('POST', 'Me/Wishes', { title: title.value, mediaType: type.value, year: year.value ? Number(year.value) : null, note: extra.value }).then(function (answer) {
+      function answered(text) {
         submit.disabled = false;
-        result.textContent = t(answer.message);
+        draft.answer = text;
+        result.textContent = t(text);
+      }
+      call('POST', 'Me/Wishes', { title: title.value, mediaType: type.value, year: year.value ? Number(year.value) : null, note: extra.value }).then(function (answer) {
+        if (answer.ok) { draft = { mediaType: draft.mediaType }; }
+        answered(answer.message);
         if (answer.ok) {
           document.activeElement.blur();
           refresh();
         }
-      }, function () {
-        submit.disabled = false;
-        result.textContent = t('That did not work. Please try again.');
-      });
+      }, function () { answered('That did not work. Please try again.'); });
     });
     parent.appendChild(form);
 
@@ -551,7 +563,7 @@
       row.appendChild(button('jn-btn jn-btn--link', t('Remove'), function () {
         data.wishes = data.wishes.filter(function (w) { return w.id !== wish.id; });
         render();
-        call('DELETE', 'Me/Wishes/' + wish.id).catch(function () {});
+        call('DELETE', 'Me/Wishes/' + wish.id).catch(refresh);
       }));
       parent.appendChild(row);
     });
@@ -684,6 +696,10 @@
     data = null;
     dismissed = {};
     known = null;
+    draft = {};
+    failures = 0;
+    window.clearTimeout(retryTimer);
+    retryTimer = null;
     stopListening();
   }
 
@@ -691,6 +707,14 @@
   var again = false;
   var waiting = null;
   var failures = 0;
+  var retryTimer = null;
+
+  /** After an error, for example while the server restarts: later and later, but it never gives up. */
+  function retry() {
+    if (retryTimer) { return; }
+    failures++;
+    retryTimer = window.setTimeout(function () { retryTimer = null; refresh(); }, Math.min(60000, 2000 * Math.pow(2, failures)));
+  }
 
   /** For screen readers, and a swing of the bell, when something new arrives. */
   function announce() {
@@ -732,8 +756,7 @@
     }).catch(function () {
       if (waiting !== mine) { return; }
       waiting = null;
-      failures++;
-      window.setTimeout(refresh, Math.min(60000, 2000 * Math.pow(2, failures)));
+      retry();
     });
   }
 
@@ -759,7 +782,11 @@
       showNext();
       if (again) { again = false; refresh(); return; }
       listen();
-    }, function () { loading = false; again = false; });
+    }, function () {
+      loading = false;
+      again = false;
+      if (asked !== userId) { refresh(); } else { retry(); }
+    });
   }
 
   function start() {
@@ -772,7 +799,7 @@
     window.setInterval(function () { if (!document.hidden) { refresh(); } }, POLL_MS);
     window.setInterval(function () {
       if (!signedIn()) { if (userId) { refresh(); } return; }
-      if (!data || api().getCurrentUserId() !== userId) { refresh(); return; }
+      if (api().getCurrentUserId() !== userId || (!data && !retryTimer)) { refresh(); return; }
       placeBell();
       if (popup && busy()) { closePopup(); }
     }, 1500);

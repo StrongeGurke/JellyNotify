@@ -11,6 +11,7 @@ public static partial class Parsers
     private const int Completed = 5;
     private const int PartiallyAvailable = 4;
     private const int Available = 5;
+    private const int Deleted = 7;
 
     /// <summary>Seerr, Overseerr and Jellyseerr webhook, default or customised template.</summary>
     public static IReadOnlyList<RequestEvent> SeerrWebhook(JsonElement body, bool partial)
@@ -32,7 +33,7 @@ public static partial class Parsers
             return [];
         }
 
-        var tmdb = Str(media, "tmdbId") ?? Str(body, "media_tmdbid");
+        var tmdb = Id(media, "tmdbId") ?? Id(body, "media_tmdbid");
         return
         [
             new RequestEvent
@@ -44,8 +45,8 @@ public static partial class Parsers
                 Year = year,
                 MediaType = mediaType,
                 Tmdb = tmdb,
-                Tvdb = Str(media, "tvdbId"),
-                Imdb = Str(media, "imdbId"),
+                Tvdb = Id(media, "tvdbId"),
+                Imdb = Id(media, "imdbId"),
                 JellyfinItemId = Str(media, "jellyfinMediaId") ?? Str(media, "media_jellyfinMediaId"),
                 JellyfinUserId = Str(request, "requestedBy_jellyfinUserId") ?? Str(body, "requestedBy_jellyfinUserId"),
                 UserNames = Names(Str(request, "requestedBy_username"), Str(body, "requestedBy_username")),
@@ -66,15 +67,21 @@ public static partial class Parsers
             var status = Int(request, "status");
             var mediaType = Type(Str(media, "mediaType") ?? Str(request, "type"));
             string kind;
+            IReadOnlyList<int>? seasons = null;
             var key = "seerr:" + Str(request, "id");
             if (status == Declined)
             {
                 kind = Kinds.Declined;
             }
-            else if (status == Completed || mediaStatus == Available
-                || (partial && mediaType == "series" && mediaStatus == PartiallyAvailable))
+            else if (mediaStatus == Available || (status == Completed && mediaStatus != Deleted))
             {
                 kind = Kinds.Available;
+            }
+            else if (partial && mediaType == "series" && mediaStatus == PartiallyAvailable)
+            {
+                // Something of the series is there, but maybe not what this request is about.
+                kind = Kinds.Available;
+                seasons = Array(request, "seasons").Select(s => Int(s, "seasonNumber")).ToList();
             }
             else
             {
@@ -87,9 +94,11 @@ public static partial class Parsers
                 Key = key,
                 Kind = kind,
                 MediaType = mediaType,
-                Tmdb = Str(media, "tmdbId"),
-                Tvdb = Str(media, "tvdbId"),
-                Imdb = Str(media, "imdbId"),
+                Tmdb = Id(media, "tmdbId"),
+                Tvdb = Id(media, "tvdbId"),
+                Imdb = Id(media, "imdbId"),
+                Is4K = is4K,
+                SeasonsToCheck = seasons is { Count: > 0 } ? seasons : null,
                 JellyfinItemId = Str(media, is4K ? "jellyfinMediaId4k" : "jellyfinMediaId"),
                 JellyfinUserId = Str(by, "jellyfinUserId"),
                 UserNames = Names(Str(by, "jellyfinUsername"), Str(by, "username"), Str(by, "plexUsername"), Str(by, "displayName")),
@@ -98,6 +107,11 @@ public static partial class Parsers
 
         return events;
     }
+
+    /// <summary>Whether GET /api/v1/tv/{id} lists at least a part of one of the seasons as available.</summary>
+    public static bool SeerrHasSeason(JsonElement show, IReadOnlyList<int> seasons, bool is4K)
+        => Array(Obj(show, "mediaInfo"), "seasons").Any(s => seasons.Contains(Int(s, "seasonNumber"))
+            && Int(s, is4K ? "status4k" : "status") is PartiallyAvailable or Available);
 
     /// <summary>Ombi webhook (flat object with camelCase template variables).</summary>
     public static IReadOnlyList<RequestEvent> OmbiWebhook(JsonElement body, bool partial)
@@ -128,7 +142,7 @@ public static partial class Parsers
                 Title = title,
                 Year = Number(Str(body, "year")),
                 MediaType = mediaType,
-                Tmdb = Str(body, "providerId"),
+                Tmdb = Id(body, "providerId"),
                 UserNames = Names(Str(body, "requestedUser"), Str(body, "userName"), Str(body, "alias")),
                 Text = kind == Kinds.Declined ? Str(body, "denyReason") : null,
             },
@@ -155,8 +169,8 @@ public static partial class Parsers
                 Kind = kind,
                 Title = Str(request, "title") ?? string.Empty,
                 MediaType = "movie",
-                Tmdb = Str(request, "theMovieDbId"),
-                Imdb = Str(request, "imdbId"),
+                Tmdb = Id(request, "theMovieDbId"),
+                Imdb = Id(request, "imdbId"),
                 UserNames = OmbiNames(request),
                 Text = kind == Kinds.Declined ? Str(request, "deniedReason") : null,
             });
@@ -187,9 +201,9 @@ public static partial class Parsers
                     Kind = kind,
                     Title = Str(show, "title") ?? Str(child, "title") ?? string.Empty,
                     MediaType = "series",
-                    Tmdb = Str(show, "externalProviderId"),
-                    Tvdb = Str(show, "tvDbId"),
-                    Imdb = Str(show, "imdbId"),
+                    Tmdb = Id(show, "externalProviderId"),
+                    Tvdb = Id(show, "tvDbId"),
+                    Imdb = Id(show, "imdbId"),
                     UserNames = OmbiNames(child),
                     Text = kind == Kinds.Declined ? Str(child, "deniedReason") : null,
                 });
@@ -215,8 +229,8 @@ public static partial class Parsers
 
         var mediaType = isMovie ? "movie" : "series";
         var title = Str(media, "title") ?? string.Empty;
-        var tmdb = Str(media, "tmdbId");
-        var id = tmdb ?? Str(media, "tvdbId") ?? title;
+        var tmdb = Id(media, "tmdbId");
+        var id = tmdb ?? Id(media, "tvdbId") ?? title;
         return Array(media, "tags")
             .Where(t => t.ValueKind == JsonValueKind.String)
             .Select(t => TagName(t.GetString()!))
@@ -229,8 +243,8 @@ public static partial class Parsers
                 Year = Number(Str(media, "year")),
                 MediaType = mediaType,
                 Tmdb = tmdb,
-                Tvdb = Str(media, "tvdbId"),
-                Imdb = Str(media, "imdbId"),
+                Tvdb = Id(media, "tvdbId"),
+                Imdb = Id(media, "imdbId"),
                 UserNames = [name],
             })
             .ToList();
@@ -249,7 +263,7 @@ public static partial class Parsers
 
         var kind = Str(body, "status") == Kinds.Declined ? Kinds.Declined : Kinds.Available;
         var mediaType = Type(Str(body, "type"));
-        var tmdb = Str(body, "tmdbId");
+        var tmdb = Id(body, "tmdbId");
         return
         [
             new RequestEvent
@@ -262,8 +276,8 @@ public static partial class Parsers
                 Year = Number(Str(body, "year")),
                 MediaType = mediaType,
                 Tmdb = tmdb,
-                Tvdb = Str(body, "tvdbId"),
-                Imdb = Str(body, "imdbId"),
+                Tvdb = Id(body, "tvdbId"),
+                Imdb = Id(body, "imdbId"),
                 JellyfinUserId = userId,
                 UserNames = Names(user),
                 Text = Str(body, "message"),
@@ -334,6 +348,9 @@ public static partial class Parsers
         };
         return string.IsNullOrWhiteSpace(text) || text.Contains("{{", StringComparison.Ordinal) ? null : text.Trim();
     }
+
+    /// <summary>An id of a film database; the apps send 0 when they know none.</summary>
+    private static string? Id(JsonElement element, string name) => Str(element, name) is { } id && id != "0" ? id : null;
 
     [GeneratedRegex(@"^\s*\d+\s*-\s*(.+)$")]
     private static partial Regex SeerrTag();

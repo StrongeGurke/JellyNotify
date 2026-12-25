@@ -35,15 +35,20 @@ public sealed class Notifier
         _logger = logger;
     }
 
-    /// <summary>Requesters that matched no Jellyfin user, for the settings page.</summary>
+    /// <summary>Requesters that match no Jellyfin user, for the settings page.</summary>
     public IReadOnlyList<string> Unmatched
     {
         get
         {
+            List<string> names;
             lock (_unmatched)
             {
-                return _unmatched.OrderByDescending(p => p.Value).Select(p => p.Key).Take(20).ToList();
+                names = _unmatched.OrderByDescending(p => p.Value).Select(p => p.Key).ToList();
             }
+
+            // The administrator may have added a user or a mapping since.
+            var mapping = Plugin.Instance!.Configuration.UserMapping;
+            return names.Where(name => _users.Resolve(name, [name], mapping) is null).Take(20).ToList();
         }
     }
 
@@ -53,6 +58,13 @@ public sealed class Notifier
         var config = Plugin.Instance!.Configuration;
         if (request.Kind == Kinds.Declined && !config.NotifyDeclined)
         {
+            // Handled, so that turning the setting on later does not bring up old requests.
+            var history = History(request);
+            if (_store.Read(s => !s.Knows(history)))
+            {
+                _store.Write(s => s.Remember(history));
+            }
+
             return "disabled";
         }
 
@@ -60,12 +72,19 @@ public sealed class Notifier
         if (userId is null)
         {
             var name = request.UserNames.FirstOrDefault() ?? request.JellyfinUserId ?? "(no requester)";
+            bool known;
             lock (_unmatched)
             {
+                known = _unmatched.ContainsKey(name);
                 _unmatched[name] = DateTime.UtcNow;
             }
 
-            _logger.LogInformation("JellyNotify: no Jellyfin user for requester of {Title}", request.Title);
+            // Polling meets the same request again and again; the log needs to hear of it once.
+            if (!known)
+            {
+                _logger.LogInformation("JellyNotify: no Jellyfin user for requester of {Title}", request.Title);
+            }
+
             return "unknown-user";
         }
 
@@ -87,8 +106,8 @@ public sealed class Notifier
                 return "duplicate";
             }
 
-            var item = Find(request);
-            if (item is null && request.Kind == Kinds.Available && config.WaitForLibraryMinutes > 0)
+            var (item, exists) = Find(userId.Value, request);
+            if (!exists && request.Kind == Kinds.Available && config.WaitForLibraryMinutes > 0)
             {
                 _store.Write(s =>
                 {
@@ -123,8 +142,8 @@ public sealed class Notifier
     {
         foreach (var pending in _store.Read(s => s.Pending.ToList()))
         {
-            var item = Find(pending.Event);
-            if (item is null && pending.Deadline > DateTime.UtcNow)
+            var (item, exists) = Find(pending.UserId, pending.Event);
+            if (!exists && pending.Deadline > DateTime.UtcNow)
             {
                 continue;
             }
@@ -143,7 +162,7 @@ public sealed class Notifier
     {
         foreach (var wish in _store.Read(s => s.Wishes.Where(w => w.Status == "open").ToList()))
         {
-            var item = _media.Find(null, wish.MediaType, wish.Title, wish.Year, null, null, null);
+            var item = _media.Find(wish.UserId, null, wish.MediaType, wish.Title, wish.Year, null, null, null);
             if (item is not null)
             {
                 CloseWish(wish.Id, "fulfilled", item);
@@ -178,8 +197,26 @@ public sealed class Notifier
             MediaType = wish.MediaType,
             Year = wish.Year,
         };
-        Deliver(wish.UserId, request, item ?? (status == "fulfilled" ? Find(request) : null));
+        Deliver(wish.UserId, request, item ?? (status == "fulfilled" ? Find(wish.UserId, request).Item : null));
         return true;
+    }
+
+    public void DeleteWish(string id)
+    {
+        var wish = _store.Write(s =>
+        {
+            var found = s.Wishes.FirstOrDefault(w => w.Id == id);
+            if (found is not null)
+            {
+                s.Wishes.Remove(found);
+            }
+
+            return found;
+        });
+        if (wish is not null)
+        {
+            _live.Touch(wish.UserId);
+        }
     }
 
     public void Broadcast(IEnumerable<Guid> userIds, string title, string message)
@@ -198,17 +235,23 @@ public sealed class Notifier
         return request.MediaType + ":" + (string.IsNullOrEmpty(id) ? request.Key : id);
     }
 
-    private Guid? Find(RequestEvent request)
-        => _media.Find(request.JellyfinItemId, request.MediaType, request.Title, request.Year, request.Tmdb, request.Tvdb, request.Imdb);
+    /// <summary>The item to link to, and whether the library has the title at all: maybe this user may not see it.</summary>
+    private (Guid? Item, bool Exists) Find(Guid userId, RequestEvent request)
+    {
+        Guid? For(Guid? viewer) => _media.Find(viewer, request.JellyfinItemId, request.MediaType, request.Title, request.Year, request.Tmdb, request.Tvdb, request.Imdb);
+        var item = For(userId);
+        return (item, item is not null || For(null) is not null);
+    }
 
     private void Deliver(Guid userId, RequestEvent request, Guid? item)
     {
         var text = string.IsNullOrWhiteSpace(request.Text) ? Wording.Standard(request.MediaType, request.Kind, item is not null) : request.Text;
+        var title = string.IsNullOrWhiteSpace(request.Title) && item is { } id ? _media.Name(id) : request.Title;
         Add(new Notification
         {
             UserId = userId,
             Kind = request.Kind,
-            Title = string.IsNullOrWhiteSpace(request.Title) ? "Your request" : Text.Limit(request.Title, 200),
+            Title = string.IsNullOrWhiteSpace(title) ? "Your request" : Text.Limit(title, 200),
             Text = Text.Limit(text, 1000),
             MediaType = request.MediaType,
             ItemId = item,

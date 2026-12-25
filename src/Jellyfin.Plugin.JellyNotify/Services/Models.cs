@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Jellyfin.Plugin.JellyNotify.Services;
 
 public static class Kinds
@@ -38,6 +40,13 @@ public sealed record RequestEvent
     public IReadOnlyList<string> UserNames { get; init; } = [];
 
     public string? Text { get; init; }
+
+    /// <summary>Set while it is open whether one of these requested seasons is there.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<int>? SeasonsToCheck { get; init; }
+
+    [JsonIgnore]
+    public bool Is4K { get; init; }
 }
 
 public sealed class Notification

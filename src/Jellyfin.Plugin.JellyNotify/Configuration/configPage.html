@@ -213,6 +213,7 @@
                 "Create a new token?": "Neues Token erzeugen?",
                 "Title and message are required.": "Titel und Nachricht werden gebraucht.",
                 "Sent.": "Gesendet.",
+                "That did not work. Please try again.": "Das hat nicht geklappt. Bitte versuche es noch einmal.",
                 "Notifications": "Mitteilungen",
                 "Unread": "Ungelesen",
                 "Waiting for the library": "Warten auf die Bibliothek",
@@ -285,6 +286,11 @@
                 return ApiClient.ajax(options);
             }
 
+            function failed() {
+                Dashboard.hideLoadingMsg();
+                Dashboard.alert(t('That did not work. Please try again.'));
+            }
+
             function option(select, value, label) {
                 var node = document.createElement('option');
                 node.value = value;
@@ -310,7 +316,7 @@
                     hooks(config.WebhookToken);
                     preview();
                     Dashboard.hideLoadingMsg();
-                });
+                }).catch(failed);
                 status(true);
             }
 
@@ -392,11 +398,11 @@
                     texts.forEach(function (name) { config[name] = q(name).value.trim(); });
                     numbers.forEach(function (name) { config[name] = parseInt(q(name).value, 10) || 0; });
                     checks.forEach(function (name) { config[name] = q(name).checked; });
-                    ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                    return ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                         Dashboard.processPluginConfigurationUpdateResult(result);
                         request('POST', 'Sync').then(function () { window.setTimeout(function () { status(false); }, 4000); });
                     });
-                });
+                }).catch(failed);
                 return false;
             });
 
@@ -413,7 +419,10 @@
 
             q('jnNewToken').addEventListener('click', function () {
                 Dashboard.confirm(t('Existing webhooks stop working until you update them.'), t('Create a new token?'), function (ok) {
-                    if (ok) { request('POST', 'Token').then(load); }
+                    if (!ok) { return; }
+                    // Only the token: what else was typed into the form stays.
+                    request('POST', 'Token').then(function () { return ApiClient.getPluginConfiguration(pluginId); })
+                        .then(function (config) { hooks(config.WebhookToken); }, failed);
                 });
             });
 
@@ -422,7 +431,7 @@
                     .then(function (answer) {
                         q('sendResult').textContent = answer.ok ? t('Sent.') : t(answer.message);
                         if (answer.ok) { q('jnTitle').value = ''; q('jnMessage').value = ''; }
-                    });
+                    }, failed);
             });
         })();
     </script>

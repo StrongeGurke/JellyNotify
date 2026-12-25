@@ -113,7 +113,30 @@ def main():
         page.request.post(args.url + "/JellyNotify/Me/Wishes", headers=headers, data={"title": "Second live wish", "mediaType": "movie"})
         page.locator(".jn-row", has_text="Second live wish").wait_for(timeout=2000)
         check("changes appear without reloading", True)
+
+        page.fill(".jn-panel input[type=text] >> nth=0", "Live wish")
+        page.locator(".jn-panel button[type=submit]").click()
+        page.wait_for_timeout(1500)
+        check("the answer to a wish stays visible", "already on your wishlist" in page.locator(".jn-panel form").inner_text())
+        page.fill(".jn-panel input[type=text] >> nth=0", "Half typed")
+        page.locator(".jn-panel button[type=submit]").focus()
+        page.request.post(args.url + "/JellyNotify/Me/Wishes", headers=headers, data={"title": "Third live wish", "mediaType": "movie"})
+        page.locator(".jn-row", has_text="Third live wish").wait_for(timeout=3000)
+        check("an update keeps a half typed wish", page.locator(".jn-panel input[type=text] >> nth=0").input_value() == "Half typed")
         page.keyboard.press("Escape")
+
+        page.evaluate("window.location.hash = '#/search?query=wizard'")
+        page.wait_for_timeout(2500)
+        check("a search for a wizard keeps the bell", page.locator(".jn-bell").is_visible())
+
+        # The server is away for a moment.
+        page.route("**/JellyNotify/Me**", lambda route: route.abort())
+        page.request.post(args.url + "/JellyNotify/Me/Wishes", headers=headers, data={"title": "While away", "mediaType": "movie"})
+        page.wait_for_timeout(8000)
+        page.unroute("**/JellyNotify/Me**")
+        with page.expect_response(lambda r: r.url.split("?")[0].endswith("/JellyNotify/Me") and r.ok, timeout=25000):
+            pass
+        check("an open page recovers after a restart of the server", True)
 
         german = open_as("alice", locale="de-DE")
         german.locator(".jn-bell").click()

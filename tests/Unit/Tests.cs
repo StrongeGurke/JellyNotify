@@ -50,6 +50,22 @@ public class Tests
     }
 
     [Fact]
+    public void DeletedTitlesAreNotReady()
+    {
+        var page = Json("""{"results":[{"id":1,"status":5,"media":{"status":7,"mediaType":"movie","tmdbId":1},"requestedBy":{}}]}""");
+        Assert.Empty(Parsers.SeerrRequests(page, true));
+    }
+
+    [Fact]
+    public void ZeroIsNotAnId()
+    {
+        static RequestEvent Sonarr(string title) => Assert.Single(Parsers.ArrWebhook(Json(
+            $$$"""{"eventType":"Download","series":{"title":"{{{title}}}","tmdbId":0,"tvdbId":0,"tags":["1-alice"]}}""")));
+        Assert.Null(Sonarr("Dark").Tmdb);
+        Assert.NotEqual(Sonarr("Dark").Key, Sonarr("Lost").Key);
+    }
+
+    [Fact]
     public void OmbiWebhookAndLists()
     {
         var hook = Assert.Single(Parsers.OmbiWebhook(Json("""
