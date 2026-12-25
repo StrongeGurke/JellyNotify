@@ -2,7 +2,7 @@
 
 ## [1.1.1] - 2026-12-25
 
-Reliability: no more missed, false or mixed up notifications.
+Reliability: fixes for missed, false and mixed up notifications.
 
 - Fixed: one title that Seerr cannot look up no longer stops the notifications of everybody.
 - Fixed: a request for a new season is no longer announced as ready just because an older season is there.
