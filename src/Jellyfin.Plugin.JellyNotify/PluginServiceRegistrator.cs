@@ -11,6 +11,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddSingleton<Store>();
+        serviceCollection.AddSingleton<LiveUpdates>();
         serviceCollection.AddSingleton<UserDirectory>();
         serviceCollection.AddSingleton<MediaFinder>();
         serviceCollection.AddSingleton<RequestSources>();

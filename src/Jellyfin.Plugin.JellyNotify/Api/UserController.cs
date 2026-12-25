@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Net.Mime;
 using System.Text.RegularExpressions;
 using Jellyfin.Plugin.JellyNotify.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
 
 namespace Jellyfin.Plugin.JellyNotify.Api;
 
@@ -18,19 +20,26 @@ public sealed record WishRequest(string? Title, string? MediaType, int? Year, st
 [Authorize]
 public partial class UserController : ControllerBase
 {
-    internal static readonly string[] Themes = ["jellyfin", "midnight", "amoled", "daylight", "neon", "sunset", "forest"];
-    internal static readonly string[] Layouts = ["spotlight", "toast", "banner", "sheet"];
+    internal static readonly string[] Themes = ["jellyfin", "midnight", "aurora", "cinema", "amoled", "daylight", "neon", "sunset", "forest"];
+    internal static readonly string[] Layouts = ["spotlight", "island", "toast", "banner", "sheet"];
+    /// <summary>Shorter than the time after which common proxies give up.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(25);
+
     private static readonly string[] MediaTypes = ["movie", "series", "music", "book"];
 
     private readonly Store _store;
     private readonly Notifier _notifier;
     private readonly MediaFinder _media;
+    private readonly LiveUpdates _live;
+    private readonly IHostApplicationLifetime _lifetime;
 
-    public UserController(Store store, Notifier notifier, MediaFinder media)
+    public UserController(Store store, Notifier notifier, MediaFinder media, LiveUpdates live, IHostApplicationLifetime lifetime)
     {
         _store = store;
         _notifier = notifier;
         _media = media;
+        _live = live;
+        _lifetime = lifetime;
     }
 
     private Guid UserId => Guid.TryParse(User.FindFirst("Jellyfin-UserId")?.Value, out var id) ? id : Guid.Empty;
@@ -53,6 +62,8 @@ public partial class UserController : ControllerBase
             return BadRequest();
         }
 
+        // Read first: a change in between then only causes one more request.
+        var revision = _live.Revision(userId);
         var config = Plugin.Instance!.Configuration;
         return _store.Read<object>(s =>
         {
@@ -60,6 +71,7 @@ public partial class UserController : ControllerBase
             var user = config.AllowUserAppearance ? own : new Preferences { Popups = own.Popups };
             return new
             {
+                revision = revision.ToString(CultureInfo.InvariantCulture),
                 notifications = s.Notifications.Where(n => n.UserId == userId).OrderByDescending(n => n.Created).Take(50)
                     .Select(n => new { id = n.Id, kind = n.Kind, title = n.Title, text = n.Text, mediaType = n.MediaType, itemId = n.ItemId?.ToString("N"), created = n.Created, read = n.Read }).ToList(),
                 wishes = !config.EnableWishlist ? null : s.Wishes.Where(w => w.UserId == userId).OrderByDescending(w => w.Created)
@@ -78,12 +90,37 @@ public partial class UserController : ControllerBase
         });
     }
 
+    /// <summary>Answers when something changed for this user, or after a while.</summary>
+    [HttpGet("Me/Changes")]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> Changes([FromQuery] long since, CancellationToken cancellationToken)
+    {
+        var userId = UserId;
+        if (userId == Guid.Empty)
+        {
+            return BadRequest();
+        }
+
+        // A waiting page must not hold up a restart of the server.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.ApplicationStopping);
+        try
+        {
+            var revision = await _live.WaitAsync(userId, since, Patience, stop.Token).ConfigureAwait(false);
+            return new { revision = revision.ToString(CultureInfo.InvariantCulture) };
+        }
+        catch (OperationCanceledException)
+        {
+            return StatusCode(503);
+        }
+    }
+
     [HttpPost("Me/Read")]
     public ActionResult MarkRead([FromBody] IdsRequest request)
     {
         var userId = UserId;
         var ids = request.Ids?.ToHashSet() ?? [];
         _store.Write(s => s.Notifications.Where(n => n.UserId == userId && ids.Contains(n.Id)).ToList().ForEach(n => n.Read = true));
+        _live.Touch(userId);
         return NoContent();
     }
 
@@ -92,6 +129,16 @@ public partial class UserController : ControllerBase
     {
         var userId = UserId;
         _store.Write(s => s.Notifications.RemoveAll(n => n.UserId == userId));
+        _live.Touch(userId);
+        return NoContent();
+    }
+
+    [HttpDelete("Me/Notifications/{id}")]
+    public ActionResult Delete([FromRoute] string id)
+    {
+        var userId = UserId;
+        _store.Write(s => s.Notifications.RemoveAll(n => n.UserId == userId && n.Id == id));
+        _live.Touch(userId);
         return NoContent();
     }
 
@@ -111,6 +158,7 @@ public partial class UserController : ControllerBase
             Accent = request.Accent is not null && Color().IsMatch(request.Accent) ? request.Accent : null,
             Popups = request.Popups,
         });
+        _live.Touch(userId);
         return NoContent();
     }
 
@@ -154,6 +202,7 @@ public partial class UserController : ControllerBase
             s.Wishes.Add(new Wish { UserId = userId, Title = title, MediaType = type, Year = year, Note = Text.Limit(request.Note, 300) });
             return null;
         });
+        _live.Touch(userId);
         return Ok(new { ok = message is null, message = message ?? "Added to your wishlist." });
     }
 
@@ -162,6 +211,7 @@ public partial class UserController : ControllerBase
     {
         var userId = UserId;
         _store.Write(s => s.Wishes.RemoveAll(w => w.UserId == userId && w.Id == id));
+        _live.Touch(userId);
         return NoContent();
     }
 

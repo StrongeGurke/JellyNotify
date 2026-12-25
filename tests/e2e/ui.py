@@ -14,6 +14,7 @@ def main():
     parser.add_argument("--url", required=True)
     parser.add_argument("--password", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--scale", type=float, default=1)
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     errors = []
@@ -21,8 +22,8 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
 
-        def open_as(user, width=1280, height=760):
-            page = browser.new_context(viewport={"width": width, "height": height}, locale="en-US").new_page()
+        def open_as(user, width=1280, height=760, locale="en-US"):
+            page = browser.new_context(viewport={"width": width, "height": height}, locale=locale, device_scale_factor=args.scale).new_page()
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "JellyNotify" in m.text else None)
             page.goto(args.url + "/web/index.html")
@@ -74,12 +75,12 @@ def main():
         page.locator(".jn-tab", has_text="Appearance").click()
         shot(page, "appearance")
 
-        for layout, theme in (("spotlight", "midnight"), ("toast", "neon"), ("banner", "daylight"), ("sheet", "forest")):
+        for layout, theme in (("spotlight", "midnight"), ("island", "aurora"), ("toast", "neon"), ("banner", "daylight"), ("sheet", "cinema")):
             if not page.locator(".jn-panel").count():
                 page.locator(".jn-bell").click()
                 page.locator(".jn-tab", has_text="Appearance").click()
-            page.locator(".jn-choice", has_text=theme).click()
-            page.locator(".jn-choice", has_text=layout).click()
+            page.locator('.jn-choice[data-value="%s"]' % theme).click()
+            page.locator('.jn-choice[data-value="%s"]' % layout).click()
             page.locator(".jn-panel button", has_text="Preview popup").click()
             page.locator('.jn-pop[data-layout="%s"][data-theme="%s"]' % (layout, theme)).wait_for(timeout=5000)
             check("preview " + layout + " / " + theme, True)
@@ -89,9 +90,13 @@ def main():
 
         page.locator(".jn-bell").click()
         page.locator(".jn-tab", has_text="Appearance").click()
-        page.locator(".jn-choice", has_text="midnight").click()
-        page.locator(".jn-choice", has_text="spotlight").click()
+        page.locator('.jn-choice[data-value="midnight"]').click()
+        page.locator('.jn-choice[data-value="spotlight"]').click()
+        for _ in range(40):
+            page.keyboard.press("Tab")
+        check("the keyboard stays inside the open panel", page.evaluate("document.querySelector('.jn-panel').contains(document.activeElement)"))
         page.keyboard.press("Escape")
+        page.wait_for_timeout(400)
         check("escape closes the panel", page.locator(".jn-panel").count() == 0)
 
         page.locator(".jn-bell").click()
@@ -99,6 +104,21 @@ def main():
         page.locator(".jn-panel button.jn-row").first.click()
         page.wait_for_url("**details?id=**", timeout=15000)
         check("a notification opens the title", True)
+
+        headers = {"Authorization": page.evaluate("'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"'")}
+        page.request.post(args.url + "/JellyNotify/Me/Wishes", headers=headers, data={"title": "Live wish", "mediaType": "movie"})
+        page.locator(".jn-bell").click()
+        page.locator(".jn-tab", has_text="Wishlist").click()
+        page.locator(".jn-row", has_text="Live wish").wait_for(timeout=5000)
+        page.request.post(args.url + "/JellyNotify/Me/Wishes", headers=headers, data={"title": "Second live wish", "mediaType": "movie"})
+        page.locator(".jn-row", has_text="Second live wish").wait_for(timeout=2000)
+        check("changes appear without reloading", True)
+        page.keyboard.press("Escape")
+
+        german = open_as("alice", locale="de-DE")
+        german.locator(".jn-bell").click()
+        check("German browsers get German texts", german.locator(".jn-tab", has_text="Mitteilungen").count() == 1 and "verfügbar" in german.locator(".jn-panel").inner_text())
+        shot(german, "panel-de")
 
         phone = open_as("alice", 390, 780)
         phone.locator(".jn-bell").click()
@@ -108,18 +128,22 @@ def main():
         admin = open_as("admin")
         admin.wait_for_timeout(1500)
         for _ in range(3):
-            if admin.locator(".jn-pop .jn-x").count():
-                admin.locator(".jn-pop button", has_text="Dismiss all").or_(admin.locator(".jn-pop .jn-x")).first.click()
+            if admin.locator("body > .jn-pop .jn-x").count():
+                admin.locator("body > .jn-pop button", has_text="Dismiss all").or_(admin.locator("body > .jn-pop .jn-x")).first.click()
                 admin.wait_for_timeout(700)
         admin.goto(args.url + "/web/index.html#/configurationpage?name=JellyNotify")
         admin.locator("#JellyNotifyPage #jnToken").wait_for(timeout=30000)
         admin.wait_for_timeout(1500)
         check("the settings page loads its values", len(admin.locator("#jnToken").inner_text()) == 48)
-        if admin.locator(".jn-pop button", has_text="Dismiss all").count():
-            admin.locator(".jn-pop button", has_text="Dismiss all").click()
-        elif admin.locator(".jn-pop .jn-x").count():
-            admin.locator(".jn-pop .jn-x").click()
+        if admin.locator("body > .jn-pop button", has_text="Dismiss all").count():
+            admin.locator("body > .jn-pop button", has_text="Dismiss all").click()
+        elif admin.locator("body > .jn-pop .jn-x").count():
+            admin.locator("body > .jn-pop .jn-x").click()
         shot(admin, "settings")
+        admin.locator("#jnStage").scroll_into_view_if_needed()
+        admin.select_option("#DefaultTheme", "aurora")
+        check("the settings page shows a live preview", admin.locator('#jnStage .jn-pop[data-theme="aurora"] .jn-title').is_visible())
+        shot(admin, "settings-preview")
         check("the bell is also on the dashboard", admin.locator(".jn-bell").count() == 1)
         browser.close()
 

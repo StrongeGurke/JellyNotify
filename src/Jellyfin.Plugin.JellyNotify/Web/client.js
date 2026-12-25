@@ -2,9 +2,10 @@
 (function () {
   'use strict';
   if (window.__jellyNotify) { return; }
-  window.__jellyNotify = true;
+  window.__jellyNotify = {};
 
-  var POLL_MS = 30000;
+  // Changes arrive at once through a waiting request. This is only the safety net.
+  var POLL_MS = 300000;
   var data = null;
   var userId = null;
   var bell = null;
@@ -12,6 +13,7 @@
   var panel = null;
   var tab = 'inbox';
   var dismissed = {};
+  var known = null;
 
   function api() { return window.ApiClient; }
 
@@ -41,8 +43,8 @@
     return node;
   }
 
-  function dress(node) {
-    var look = (data && data.appearance) || {};
+  function dress(node, chosen) {
+    var look = chosen || (data && data.appearance) || {};
     node.classList.add('jn');
     node.setAttribute('data-theme', look.theme || 'midnight');
     if (look.accent) {
@@ -70,16 +72,81 @@
     return img;
   }
 
+  /* ---------- language ---------- */
+
+  var DE = {
+    'Your wish came true': 'Dein Wunsch ist da', 'Request declined': 'Wunsch abgelehnt', 'Message': 'Nachricht',
+    'Watch now': 'Jetzt ansehen', 'Later': 'Später', 'Got it': 'Alles klar', 'Dismiss all': 'Alle schließen', '+{0} more': '+{0} weitere', 'Close': 'Schließen',
+    'Notifications': 'Mitteilungen', 'Wishlist': 'Wunschliste', 'Appearance': 'Aussehen', '{0} new notifications': '{0} neue Mitteilungen', 'New: {0}': 'Neu: {0}',
+    'All caught up': 'Alles gelesen', 'You will be told here as soon as a request is ready.': 'Sobald ein Wunsch verfügbar ist, erfährst du es hier.',
+    'Mark all as read': 'Alle gelesen', 'Clear': 'Leeren', 'Remove': 'Entfernen', 'Today': 'Heute', 'Yesterday': 'Gestern', 'Earlier': 'Früher', 'just now': 'gerade eben',
+    'Title': 'Titel', 'Type': 'Art', 'Year (optional)': 'Jahr (optional)', 'Note (optional)': 'Notiz (optional)', 'Add wish': 'Wunsch hinzufügen',
+    'Movie': 'Film', 'Series': 'Serie', 'Music': 'Musik', 'Book': 'Buch', 'open': 'offen', 'fulfilled': 'erfüllt', 'declined': 'abgelehnt',
+    'Your wishlist is empty': 'Deine Wunschliste ist leer', 'What would you like to watch next?': 'Was möchtest du als Nächstes sehen?',
+    'That did not work. Please try again.': 'Das hat nicht geklappt. Bitte versuche es noch einmal.',
+    'Please enter a title.': 'Bitte gib einen Titel ein.', 'Good news: this is already in the library.': 'Gute Nachricht: Das ist schon in der Bibliothek.',
+    'That is already on your wishlist.': 'Das steht schon auf deiner Wunschliste.', 'Added to your wishlist.': 'Zur Wunschliste hinzugefügt.',
+    'Show popups when something is ready': 'Popups zeigen, wenn etwas verfügbar ist', 'The look is set by your server administrator.': 'Das Aussehen legt die Serververwaltung fest.',
+    'Theme': 'Farbwelt', 'Popup style': 'Popup-Stil', 'Own accent color': 'Eigene Akzentfarbe', 'Use the theme color': 'Farbe der Farbwelt verwenden', 'Preview popup': 'Popup ansehen',
+    'Example title': 'Beispieltitel', 'This is how your popups look.': 'So sehen deine Popups aus.',
+    'spotlight': 'Rampenlicht', 'island': 'Insel', 'toast': 'Karte', 'banner': 'Banner', 'sheet': 'Leiste',
+    'cinema': 'Kino', 'daylight': 'Tageslicht', 'midnight': 'Mitternacht', 'sunset': 'Abendrot', 'forest': 'Wald'
+  };
+  // The sentences the server stores.
+  [['movie', 'Der gewünschte Film', 'Film'], ['series', 'Die gewünschte Serie', 'Serie'], ['music', 'Die gewünschte Musik', 'Musik'], ['book', 'Das gewünschte Buch', 'Buch'], ['title', 'Der gewünschte Titel', 'Titel']].forEach(function (w) {
+    DE['The ' + w[0] + ' you requested is ready to watch.'] = w[1] + ' ist jetzt verfügbar.';
+    DE['The ' + w[0] + ' you requested has been added.'] = w[1] + ' wurde hinzugefügt.';
+    DE['Your request for this ' + w[0] + ' was declined.'] = 'Dein Wunsch (' + w[2] + ') wurde abgelehnt.';
+  });
+
+  function language() {
+    return /^de/i.test(document.documentElement.lang || navigator.language || '') ? 'de' : 'en';
+  }
+
+  function t(text) {
+    var values = Array.prototype.slice.call(arguments, 1);
+    if (language() === 'de') {
+      var limit = /^You have reached the limit of (\d+) open wishes\.$/.exec(text);
+      if (limit) { return 'Mehr als ' + limit[1] + ' offene Wünsche sind nicht möglich.'; }
+      text = Object.prototype.hasOwnProperty.call(DE, text) ? DE[text] : text;
+    }
+    return text.replace(/\{(\d)\}/g, function (_, i) { return values[i]; });
+  }
+
   function when(value) {
     var seconds = (Date.now() - new Date(value).getTime()) / 1000;
-    if (seconds < 60) { return 'just now'; }
-    if (seconds < 3600) { return Math.floor(seconds / 60) + ' min ago'; }
-    if (seconds < 86400) { return Math.floor(seconds / 3600) + ' h ago'; }
-    return new Date(value).toLocaleDateString('en', { day: 'numeric', month: 'short' });
+    var format = new Intl.RelativeTimeFormat(language(), { numeric: 'auto', style: 'short' });
+    if (seconds < 60) { return t('just now'); }
+    if (seconds < 3600) { return format.format(-Math.floor(seconds / 60), 'minute'); }
+    if (seconds < 86400) { return format.format(-Math.floor(seconds / 3600), 'hour'); }
+    return new Date(value).toLocaleDateString(language(), { day: 'numeric', month: 'short' });
+  }
+
+  function day(value) {
+    var start = new Date();
+    start.setHours(0, 0, 0, 0);
+    var at = new Date(value);
+    if (at >= start) { return t('Today'); }
+    start.setDate(start.getDate() - 1);
+    return at >= start ? t('Yesterday') : t('Earlier');
   }
 
   function heading(note) {
-    return note.kind === 'available' ? 'Your wish came true' : note.kind === 'declined' ? 'Request declined' : 'Message';
+    return t(note.kind === 'available' ? 'Your wish came true' : note.kind === 'declined' ? 'Request declined' : 'Message');
+  }
+
+  /* ---------- keyboard ---------- */
+
+  /** Keeps Tab inside an open dialog. */
+  function keepFocus(node, event) {
+    if (event.key !== 'Tab') { return; }
+    var stops = Array.prototype.filter.call(node.querySelectorAll('button, input, select, a[href]'), function (n) { return !n.disabled && n.offsetParent !== null; });
+    if (!stops.length) { return; }
+    var first = stops[0];
+    var last = stops[stops.length - 1];
+    if (!node.contains(document.activeElement)) { event.preventDefault(); first.focus(); return; }
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
 
   function openItem(itemId) {
@@ -93,7 +160,7 @@
   }
 
   function markRead(ids) {
-    if (!ids.length) { return; }
+    if (!ids.length || !data) { return; }
     ids.forEach(function (id) { dismissed[id] = true; });
     data.notifications.forEach(function (n) { if (ids.indexOf(n.id) !== -1) { n.read = true; } });
     updateBadge();
@@ -111,12 +178,123 @@
     return /#!?\/video/.test(hash) || /login|selectserver|wizard/.test(hash) || !!document.querySelector('.videoPlayerContainer');
   }
 
+  /** What is still fading out makes room for what opens now. */
+  function sweep() {
+    Array.prototype.forEach.call(document.querySelectorAll('.jn-leaving'), function (n) { n.remove(); });
+  }
+
   function closePopup() {
     if (!popup) { return; }
-    popup.node.remove();
-    document.removeEventListener('keydown', popup.onKey, true);
-    if (popup.focus && popup.focus.focus) { popup.focus.focus(); }
+    var old = popup;
     popup = null;
+    document.removeEventListener('keydown', old.onKey, true);
+    old.node.classList.add('jn-leaving');
+    window.setTimeout(function () { old.node.remove(); }, 220);
+    if (old.node.contains(document.activeElement) && old.focus && old.focus.isConnected) { old.focus.focus(); }
+  }
+
+  function sparkle(card) {
+    var box = el('div', 'jn-sparkles');
+    box.setAttribute('aria-hidden', 'true');
+    for (var i = 0; i < 26; i++) {
+      var bit = el('i');
+      var angle = Math.random() * Math.PI * 2;
+      var far = 90 + Math.random() * 190;
+      bit.style.setProperty('--x', Math.round(Math.cos(angle) * far) + 'px');
+      bit.style.setProperty('--y', Math.round(Math.sin(angle) * far * 0.8 - 40) + 'px');
+      bit.style.setProperty('--r', Math.round(Math.random() * 540 - 270) + 'deg');
+      bit.style.animationDelay = (0.12 + Math.random() * 0.18) + 's';
+      if (i % 3 === 0) { bit.className = 'jn-round'; }
+      box.appendChild(bit);
+    }
+    card.appendChild(box);
+  }
+
+  /** Sideways, and downwards for the sheet. */
+  function swipeable(card, layout, done) {
+    var from = null;
+    card.addEventListener('touchstart', function (e) { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+    card.addEventListener('touchmove', function (e) {
+      if (!from) { return; }
+      var x = e.touches[0].clientX - from.clientX;
+      if (Math.abs(x) > 12) { card.style.transform = 'translateX(' + x + 'px)'; card.style.opacity = String(Math.max(0.2, 1 - Math.abs(x) / 320)); }
+    }, { passive: true });
+    card.addEventListener('touchend', function (e) {
+      if (!from) { return; }
+      var x = e.changedTouches[0].clientX - from.clientX;
+      var y = e.changedTouches[0].clientY - from.clientY;
+      from = null;
+      if (Math.abs(x) > 110 || (layout === 'sheet' && y > 110 && card.scrollTop === 0)) { done(); return; }
+      card.style.transform = '';
+      card.style.opacity = '';
+    });
+    card.addEventListener('touchcancel', function () { from = null; card.style.transform = ''; card.style.opacity = ''; });
+  }
+
+  /** Builds a popup. actions: done, open, all (optional), more. */
+  function build(note, look, actions) {
+    var layout = look.layout;
+    var root = dress(el('div', 'jn-pop'), look);
+    root.setAttribute('data-layout', layout);
+    root.setAttribute('data-kind', note.kind);
+    var card = el('div', 'jn-card');
+    card.setAttribute('role', layout === 'spotlight' ? 'dialog' : 'status');
+    card.setAttribute('aria-label', heading(note) + ': ' + note.title);
+    if (layout === 'spotlight') { card.setAttribute('aria-modal', 'true'); }
+
+    var x = button('jn-x', '\u00d7', actions.done);
+    x.setAttribute('aria-label', t('Close'));
+    if (note.itemId) {
+      var art = el('div', 'jn-hero');
+      art.appendChild(image(note.itemId, 'Backdrop/0', 520));
+      card.appendChild(art);
+    }
+
+    var body = el('div', 'jn-body');
+    if (note.itemId) {
+      var poster = image(note.itemId, 'Primary', 300);
+      poster.className = 'jn-poster';
+      body.appendChild(poster);
+    } else {
+      body.appendChild(el('span', 'jn-mark', note.kind === 'available' ? '\u2605' : note.kind === 'declined' ? '\u2212' : '\u2709\ufe0e'));
+    }
+    var words = el('div', 'jn-words');
+    words.appendChild(el('p', 'jn-kicker', heading(note)));
+    words.appendChild(el('h2', 'jn-title', note.title));
+    words.appendChild(el('p', 'jn-text', t(note.text)));
+    body.appendChild(words);
+    var row = el('div', 'jn-actions');
+    if (note.itemId) { row.appendChild(button('jn-btn jn-btn--primary', '\u25b6\ufe0e ' + t('Watch now'), actions.open)); }
+    row.appendChild(button('jn-btn' + (note.itemId ? '' : ' jn-btn--primary'), t(note.itemId ? 'Later' : 'Got it'), actions.done));
+    if (actions.more) {
+      row.appendChild(button('jn-btn jn-btn--link', t('Dismiss all'), actions.all));
+      row.appendChild(el('span', 'jn-count', t('+{0} more', actions.more)));
+    }
+    body.appendChild(row);
+    card.appendChild(body);
+    card.appendChild(x);
+    if (note.kind === 'available') { sparkle(card); }
+    if (layout !== 'spotlight') { swipeable(card, layout, actions.done); }
+    root.appendChild(card);
+    return root;
+  }
+
+  function show(note, look, actions) {
+    var done = actions.done;
+    sweep();
+    var root = build(note, look, actions);
+    popup = {
+      node: root,
+      id: note.id,
+      focus: document.activeElement,
+      onKey: function (event) {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); done(); }
+        if (look.layout === 'spotlight') { keepFocus(root, event); }
+      }
+    };
+    document.addEventListener('keydown', popup.onKey, true);
+    document.body.appendChild(root);
+    if (look.layout === 'spotlight') { root.querySelector('.jn-btn--primary').focus({ preventScroll: true }); }
   }
 
   function showNext() {
@@ -124,86 +302,74 @@
     var queue = unread();
     if (!queue.length) { return; }
     var note = queue[queue.length - 1];
-    var layout = data.appearance.layout;
-
-    var root = dress(el('div', 'jn-pop'));
-    root.setAttribute('data-layout', layout);
-    var card = el('div', 'jn-card');
-    card.setAttribute('role', layout === 'spotlight' ? 'dialog' : 'status');
-    card.setAttribute('aria-label', heading(note) + ': ' + note.title);
-    if (layout === 'spotlight') { card.setAttribute('aria-modal', 'true'); }
-
     function done() {
       closePopup();
       markRead([note.id]);
       window.setTimeout(showNext, 350);
     }
 
-    var x = button('jn-x', '\u00d7', done);
-    x.setAttribute('aria-label', 'Close');
-    card.appendChild(x);
-    if (note.itemId) { card.appendChild(image(note.itemId, 'Backdrop/0', 440)); }
-
-    var body = el('div', 'jn-body');
-    body.appendChild(el('p', 'jn-kicker', heading(note)));
-    body.appendChild(el('h2', 'jn-title', note.title));
-    body.appendChild(el('p', 'jn-text', note.text));
-    var actions = el('div', 'jn-actions');
-    var primary = null;
-    if (note.itemId) {
-      primary = button('jn-btn jn-btn--primary', 'Watch now', function () { done(); openItem(note.itemId); });
-      actions.appendChild(primary);
-    }
-    var ok = button('jn-btn', note.itemId ? 'Later' : 'Got it', done);
-    actions.appendChild(ok);
-    if (queue.length > 1) {
-      actions.appendChild(button('jn-btn jn-btn--link', 'Dismiss all', function () {
+    show(note, data.appearance, {
+      more: queue.length - 1,
+      done: done,
+      open: function () { closePopup(); markRead([note.id]); openItem(note.itemId); },
+      all: function () {
         closePopup();
         markRead(queue.map(function (n) { return n.id; }));
-      }));
-      actions.appendChild(el('span', 'jn-count', '+' + (queue.length - 1) + ' more'));
-    }
-    body.appendChild(actions);
-    card.appendChild(body);
-    root.appendChild(card);
-
-    popup = {
-      node: root,
-      id: note.id,
-      focus: document.activeElement,
-      onKey: function (event) {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); done(); }
       }
-    };
-    document.addEventListener('keydown', popup.onKey, true);
-    document.body.appendChild(root);
-    if (layout === 'spotlight') { (primary || ok).focus(); }
+    });
   }
+
+  function sample() {
+    var recent = data ? data.notifications.filter(function (n) { return n.itemId; })[0] : null;
+    return {
+      id: 'preview', kind: 'available', created: new Date().toISOString(), read: false,
+      title: recent ? recent.title : t('Example title'), text: 'This is how your popups look.', itemId: recent ? recent.itemId : null
+    };
+  }
+
+  function preview(look) {
+    closePopup();
+    var note = sample();
+    show(note, look, { more: 0, done: closePopup, open: function () { closePopup(); openItem(note.itemId); } });
+  }
+
+  // For the settings page of the plugin.
+  window.__jellyNotify.preview = preview;
+  window.__jellyNotify.card = function (look) {
+    var nothing = function () {};
+    var node = build(sample(), look, { more: 0, done: nothing, open: nothing });
+    node.setAttribute('inert', '');
+    return node;
+  };
 
   /* ---------- panel ---------- */
 
   function closePanel() {
     if (!panel) { return; }
-    panel.scrim.remove();
-    panel.node.remove();
-    document.removeEventListener('keydown', panel.onKey, true);
+    var old = panel;
     panel = null;
+    document.removeEventListener('keydown', old.onKey, true);
+    [old.scrim, old.node].forEach(function (n) { n.classList.add('jn-leaving'); });
+    window.setTimeout(function () { old.scrim.remove(); old.node.remove(); }, 200);
     if (bell) { bell.focus(); }
   }
 
   function openPanel() {
     if (panel) { closePanel(); return; }
     closePopup();
+    sweep();
     var scrim = dress(el('div', 'jn-scrim'));
     scrim.addEventListener('click', closePanel);
     var node = el('aside', 'jn-panel');
     node.setAttribute('role', 'dialog');
-    node.setAttribute('aria-label', 'Notifications');
+    node.setAttribute('aria-modal', 'true');
+    node.setAttribute('aria-label', t('Notifications'));
     panel = {
       node: node,
       scrim: scrim,
       onKey: function (event) {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePanel(); }
+        keepFocus(node, event);
       }
     };
     document.addEventListener('keydown', panel.onKey, true);
@@ -218,6 +384,9 @@
   function render() {
     if (!panel || !data) { return; }
     var node = panel.node;
+    var before = node.querySelector('.jn-scroll');
+    var place = before && node.getAttribute('data-tab') === tab ? before.scrollTop : 0;
+    var focused = node.contains(document.activeElement) ? document.activeElement.getAttribute('data-key') : null;
     var typing = node.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if (typing) { return; }
     node.removeAttribute('style');
@@ -227,18 +396,20 @@
 
     var head = el('div', 'jn-head');
     var x = button('jn-x', '\u00d7', closePanel);
-    x.setAttribute('aria-label', 'Close');
+    x.setAttribute('aria-label', t('Close'));
     head.appendChild(x);
-    head.appendChild(el('h2', null, 'JellyNotify'));
+    head.appendChild(el('h2', null, t('Notifications')));
     var tabs = el('div', 'jn-tabs');
     tabs.setAttribute('role', 'tablist');
-    var names = [['inbox', 'Notifications']];
-    if (data.wishes) { names.push(['wishes', 'Wishlist']); }
-    names.push(['look', 'Appearance']);
+    var names = [['inbox', t('Notifications')]];
+    if (data.wishes) { names.push(['wishes', t('Wishlist')]); }
+    names.push(['look', t('Appearance')]);
     if (tab === 'wishes' && !data.wishes) { tab = 'inbox'; }
     names.forEach(function (entry) {
       var item = button('jn-tab', entry[1], function () { tab = entry[0]; render(); });
       item.setAttribute('role', 'tab');
+      item.setAttribute('data-key', 'tab-' + entry[0]);
+      if (entry[0] === 'inbox' && unread().length) { item.appendChild(el('span', 'jn-pill', unread().length)); }
       item.setAttribute('aria-selected', String(tab === entry[0]));
       tabs.appendChild(item);
     });
@@ -248,39 +419,72 @@
     var scroll = el('div', 'jn-scroll');
     ({ inbox: renderInbox, wishes: renderWishes, look: renderAppearance })[tab](scroll);
     node.appendChild(scroll);
+    node.classList.toggle('jn-still', node.getAttribute('data-tab') === tab);
+    node.setAttribute('data-tab', tab);
+    scroll.scrollTop = place;
+    if (focused) {
+      var same = node.querySelector('[data-key="' + focused + '"]');
+      (same || node.querySelector('.jn-tab[aria-selected="true"]')).focus({ preventScroll: true });
+    }
+  }
+
+  function empty(parent, title, text) {
+    var box = el('div', 'jn-empty');
+    box.appendChild(icon());
+    box.appendChild(el('h3', null, title));
+    box.appendChild(el('p', null, text));
+    parent.appendChild(box);
   }
 
   function renderInbox(parent) {
     if (!data.notifications.length) {
-      parent.appendChild(el('p', 'jn-empty', 'Nothing here yet. You will be told when a request is ready.'));
+      empty(parent, t('All caught up'), t('You will be told here as soon as a request is ready.'));
       return;
     }
     var bar = el('div', 'jn-actions');
-    bar.style.margin = '0 0 12px';
-    bar.appendChild(button('jn-btn jn-btn--link', 'Mark all as read', function () {
+    bar.className = 'jn-actions jn-bar';
+    bar.appendChild(button('jn-btn jn-btn--link', t('Mark all as read'), function () {
       markRead(unread().map(function (n) { return n.id; }));
       render();
     }));
-    bar.appendChild(button('jn-btn jn-btn--link', 'Clear', function () {
+    bar.appendChild(button('jn-btn jn-btn--link', t('Clear'), function () {
       data.notifications = [];
       updateBadge();
       render();
       call('DELETE', 'Me/Notifications').catch(function () {});
     }));
     parent.appendChild(bar);
-    data.notifications.forEach(function (note) {
+    var group = null;
+    data.notifications.forEach(function (note, index) {
+      if (day(note.created) !== group) {
+        group = day(note.created);
+        parent.appendChild(el('h3', 'jn-day', group));
+      }
+      var holder = el('div', 'jn-item');
+      holder.style.setProperty('--i', Math.min(index, 10));
       var row = button('jn-row', null, function () {
         markRead([note.id]);
         if (note.itemId) { openItem(note.itemId); } else { render(); }
       });
+      row.setAttribute('data-key', 'note-' + note.id);
+      row.setAttribute('data-kind', note.kind);
       if (note.itemId) { row.appendChild(image(note.itemId, 'Primary', 160)); }
       var main = el('span', 'jn-row-main');
       main.appendChild(el('span', 'jn-row-title', note.title));
-      main.appendChild(el('span', 'jn-row-sub', note.text));
+      main.appendChild(el('span', 'jn-row-sub', t(note.text)));
       main.appendChild(el('span', 'jn-row-sub', heading(note) + ' \u00b7 ' + when(note.created)));
       row.appendChild(main);
-      if (!note.read && !dismissed[note.id]) { row.appendChild(el('span', 'jn-dot')); }
-      parent.appendChild(row);
+      if (!note.read && !dismissed[note.id]) { row.classList.add('jn-new'); row.appendChild(el('span', 'jn-dot')); }
+      holder.appendChild(row);
+      var remove = button('jn-remove', '\u00d7', function () {
+        data.notifications = data.notifications.filter(function (n) { return n.id !== note.id; });
+        updateBadge();
+        render();
+        call('DELETE', 'Me/Notifications/' + note.id).catch(refresh);
+      });
+      remove.setAttribute('aria-label', t('Remove') + ': ' + note.title);
+      holder.appendChild(remove);
+      parent.appendChild(holder);
     });
   }
 
@@ -298,7 +502,7 @@
     title.maxLength = 150;
     var type = el('select');
     [['movie', 'Movie'], ['series', 'Series'], ['music', 'Music'], ['book', 'Book']].forEach(function (entry) {
-      var option = el('option', null, entry[1]);
+      var option = el('option', null, t(entry[1]));
       option.value = entry[0];
       type.appendChild(option);
     });
@@ -309,11 +513,11 @@
     var extra = el('input');
     extra.type = 'text';
     extra.maxLength = 300;
-    form.appendChild(field('Title', title));
-    form.appendChild(field('Type', type));
-    form.appendChild(field('Year (optional)', year));
-    form.appendChild(field('Note (optional)', extra));
-    var submit = el('button', 'jn-btn jn-btn--primary', 'Add wish');
+    form.appendChild(field(t('Title'), title));
+    form.appendChild(field(t('Type'), type));
+    form.appendChild(field(t('Year (optional)'), year));
+    form.appendChild(field(t('Note (optional)'), extra));
+    var submit = el('button', 'jn-btn jn-btn--primary', t('Add wish'));
     submit.type = 'submit';
     form.appendChild(submit);
     var result = el('p', 'jn-note');
@@ -324,25 +528,27 @@
       submit.disabled = true;
       call('POST', 'Me/Wishes', { title: title.value, mediaType: type.value, year: year.value ? Number(year.value) : null, note: extra.value }).then(function (answer) {
         submit.disabled = false;
-        result.textContent = answer.message;
+        result.textContent = t(answer.message);
         if (answer.ok) {
           document.activeElement.blur();
           refresh();
         }
       }, function () {
         submit.disabled = false;
-        result.textContent = 'That did not work. Please try again.';
+        result.textContent = t('That did not work. Please try again.');
       });
     });
     parent.appendChild(form);
 
+    if (!data.wishes.length) { empty(parent, t('Your wishlist is empty'), t('What would you like to watch next?')); }
     data.wishes.forEach(function (wish) {
       var row = el('div', 'jn-row');
       var main = el('span', 'jn-row-main');
       main.appendChild(el('span', 'jn-row-title', wish.title + (wish.year ? ' (' + wish.year + ')' : '')));
-      main.appendChild(el('span', 'jn-row-sub', wish.mediaType + ' \u00b7 ' + wish.status + ' \u00b7 ' + when(wish.created)));
+      main.appendChild(el('span', 'jn-row-sub', t(wish.mediaType.charAt(0).toUpperCase() + wish.mediaType.slice(1)) + ' \u00b7 ' + when(wish.created)));
+      main.appendChild(el('span', 'jn-status jn-status--' + wish.status, t(wish.status)));
       row.appendChild(main);
-      row.appendChild(button('jn-btn jn-btn--link', 'Remove', function () {
+      row.appendChild(button('jn-btn jn-btn--link', t('Remove'), function () {
         data.wishes = data.wishes.filter(function (w) { return w.id !== wish.id; });
         render();
         call('DELETE', 'Me/Wishes/' + wish.id).catch(function () {});
@@ -362,7 +568,9 @@
     values.forEach(function (value) {
       var choice = button('jn-choice', null, function () { pick(value); savePreferences(); render(); });
       decorate(choice, value);
-      choice.appendChild(document.createTextNode(value));
+      choice.appendChild(document.createTextNode(t(value)));
+      choice.setAttribute('data-value', value);
+      choice.setAttribute('data-key', label + value);
       choice.setAttribute('aria-pressed', String(value === current));
       grid.appendChild(choice);
     });
@@ -377,58 +585,57 @@
     popups.addEventListener('change', function () { look.popups = popups.checked; popups.blur(); savePreferences(); });
     var label = el('label', 'jn-field');
     label.appendChild(popups);
-    label.appendChild(document.createTextNode(' Show popups when something is ready'));
+    label.appendChild(document.createTextNode(' ' + t('Show popups when something is ready')));
     parent.appendChild(label);
 
     if (!look.customizable) {
-      parent.appendChild(el('p', 'jn-note', 'The look is set by your server administrator.'));
+      parent.appendChild(el('p', 'jn-note', t('The look is set by your server administrator.')));
       return;
     }
 
-    choices(parent, 'Theme', look.themes, look.theme, function (choice, value) {
+    choices(parent, t('Theme'), look.themes, look.theme, function (choice, value) {
       choice.classList.add('jn');
       choice.setAttribute('data-theme', value);
       choice.appendChild(el('span', 'jn-swatch'));
     }, function (value) { look.theme = value; look.accent = null; });
-    choices(parent, 'Popup style', look.layouts, look.layout, function () {}, function (value) { look.layout = value; });
+    choices(parent, t('Popup style'), look.layouts, look.layout, function (choice, value) {
+      var screen = el('span', 'jn-screen');
+      screen.setAttribute('data-layout', value);
+      screen.appendChild(el('i'));
+      choice.appendChild(screen);
+    }, function (value) { look.layout = value; });
 
     var color = el('input');
     color.type = 'color';
     color.value = look.accent || '#6ea8ff';
     color.addEventListener('change', function () { look.accent = color.value; color.blur(); savePreferences(); render(); });
-    parent.appendChild(field('Own accent color ', color));
+    parent.appendChild(field(t('Own accent color') + ' ', color));
     if (look.accent) {
-      parent.appendChild(button('jn-btn jn-btn--link', 'Use the theme color', function () { look.accent = null; savePreferences(); render(); }));
+      parent.appendChild(button('jn-btn jn-btn--link', t('Use the theme color'), function () { look.accent = null; savePreferences(); render(); }));
     }
-    parent.appendChild(button('jn-btn', 'Preview popup', function () {
+    parent.appendChild(button('jn-btn jn-btn--primary', t('Preview popup'), function () {
       closePanel();
-      var sample = { id: 'preview', kind: 'available', title: 'Example title', text: 'This is how your popups look.', created: new Date().toISOString(), read: false, itemId: null };
-      var recent = data.notifications.filter(function (n) { return n.itemId; })[0];
-      if (recent) { sample.itemId = recent.itemId; }
-      var saved = data.notifications;
-      var popupsOn = look.popups;
-      delete dismissed.preview;
-      data.notifications = [sample];
-      look.popups = true;
-      showNext();
-      data.notifications = saved;
-      look.popups = popupsOn;
+      preview(look);
     }));
   }
 
   /* ---------- bell and polling ---------- */
 
-  function createBell() {
-    var node = el('button', 'headerButton headerButtonRight paper-icon-button-light jn-bell');
-    node.type = 'button';
-    node.title = 'JellyNotify';
+  function icon() {
     var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('aria-hidden', 'true');
     var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.070-1.630-5.640-4.500-6.320V4a1.500 1.500 0 0 0-3 0v.680C7.640 5.360 6 7.920 6 11v5l-2 2v1h16v-1l-2-2z');
     svg.appendChild(path);
-    node.appendChild(svg);
+    return svg;
+  }
+
+  function createBell() {
+    var node = el('button', 'headerButton headerButtonRight paper-icon-button-light jn-bell');
+    node.type = 'button';
+    node.title = t('Notifications');
+    node.appendChild(icon());
     var badge = el('span', 'jn-bell-badge');
     badge.hidden = true;
     node.appendChild(badge);
@@ -467,7 +674,7 @@
     var badge = bell.querySelector('.jn-bell-badge');
     badge.textContent = count > 99 ? '99+' : String(count);
     badge.hidden = count === 0;
-    bell.setAttribute('aria-label', count ? count + ' new notifications' : 'Notifications');
+    bell.setAttribute('aria-label', count ? t('{0} new notifications', count) : t('Notifications'));
   }
 
   function reset() {
@@ -476,9 +683,59 @@
     if (bell) { bell.remove(); bell = null; }
     data = null;
     dismissed = {};
+    known = null;
+    stopListening();
   }
 
   var loading = false;
+  var again = false;
+  var waiting = null;
+  var failures = 0;
+
+  /** For screen readers, and a swing of the bell, when something new arrives. */
+  function announce() {
+    var fresh = unread().filter(function (n) { return known && !known[n.id]; });
+    known = {};
+    data.notifications.forEach(function (n) { known[n.id] = true; });
+    if (!fresh.length || !bell) { return; }
+    bell.classList.remove('jn-ring');
+    void bell.offsetWidth;
+    bell.classList.add('jn-ring');
+    var live = document.getElementById('jn-live');
+    if (!live) {
+      live = el('div', 'jn-hidden');
+      live.id = 'jn-live';
+      live.setAttribute('aria-live', 'polite');
+      document.body.appendChild(live);
+    }
+    live.textContent = t('New: {0}', fresh[0].title);
+  }
+
+  function stopListening() {
+    if (waiting) { waiting.abort(); waiting = null; }
+  }
+
+  /** One request that the server answers as soon as something changes for this user. */
+  function listen() {
+    if (waiting || document.hidden || !data || !signedIn()) { return; }
+    var mine = waiting = new AbortController();
+    fetch(api().getUrl('JellyNotify/Me/Changes', { since: data.revision }), {
+      headers: { Authorization: 'MediaBrowser Token="' + api().accessToken() + '"' }, cache: 'no-store', signal: mine.signal
+    }).then(function (answer) {
+      if (!answer.ok) { throw new Error(String(answer.status)); }
+      return answer.json();
+    }).then(function (answer) {
+      if (waiting !== mine) { return; }
+      waiting = null;
+      failures = 0;
+      if (data && answer.revision !== data.revision) { refresh(); } else { listen(); }
+    }).catch(function () {
+      if (waiting !== mine) { return; }
+      waiting = null;
+      failures++;
+      window.setTimeout(refresh, Math.min(60000, 2000 * Math.pow(2, failures)));
+    });
+  }
 
   function refresh() {
     if (!signedIn()) { if (userId) { userId = null; reset(); } return; }
@@ -486,18 +743,23 @@
       reset();
       userId = api().getCurrentUserId();
     }
-    if (loading) { return; }
+    if (loading) { again = true; return; }
     loading = true;
+    var asked = userId;
     call('GET', 'Me').then(function (result) {
       loading = false;
+      if (asked !== userId) { refresh(); return; }
       data = result;
       data.notifications.forEach(function (n) { if (dismissed[n.id]) { n.read = true; } });
       placeBell();
       updateBadge();
+      announce();
       render();
       if (popup && !unread().some(function (n) { return n.id === popup.id; }) && popup.id !== 'preview') { closePopup(); }
       showNext();
-    }, function () { loading = false; });
+      if (again) { again = false; refresh(); return; }
+      listen();
+    }, function () { loading = false; again = false; });
   }
 
   function start() {
@@ -515,7 +777,8 @@
       if (popup && busy()) { closePopup(); }
     }, 1500);
     window.addEventListener('hashchange', function () { closePanel(); window.setTimeout(function () { placeBell(); showNext(); }, 800); });
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(); } });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) { stopListening(); } else { refresh(); } });
+    window.addEventListener('online', refresh);
   }
 
   start();

@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -79,6 +80,10 @@ def ok(what, condition, detail=""):
     print(("  ok   " if condition else "  FAIL ") + what + ("" if condition else "  " + str(detail)[:600]), flush=True)
     if not condition:
         raise AssertionError(what)
+
+
+def titles_of(jf):
+    return [n["title"] for n in jf.api("/JellyNotify/Me")["notifications"]]
 
 
 def seerr_request(identifier, tmdb, user_id, media_status=5, status=2, kind="movie"):
@@ -278,6 +283,28 @@ def run(abi, plugin_dir, work, tag, keep):
     ok("invalid choices fall back to the defaults", (look["theme"], look["layout"], look.get("accent"), look["popups"]) == ("midnight", "spotlight", None, False), look)
     ids = [n["id"] for n in jf.api("/JellyNotify/Me")["notifications"]]
     jf.api("/JellyNotify/Me/Read", "POST", {"ids": ids})
+    # A page that waits is told at once, and only when something changed for its own user.
+    before = jf.api("/JellyNotify/Me")["revision"]
+    ok("an outdated page is answered at once", jf.api("/JellyNotify/Me/Changes?since=1")["revision"] == before)
+    waiter = Jellyfin(jf.base)
+    waiter.token, waiter.user = jf.token, jf.user
+    answers = []
+    thread = threading.Thread(target=lambda: answers.append((waiter.api("/JellyNotify/Me/Changes?since=" + before)["revision"], time.time())))
+    thread.start()
+    time.sleep(2)
+    ok("a page waits while nothing happens", not answers, answers)
+    sent = time.time()
+    hook("generic", {"user": "alice", "title": "Live", "message": "Now", "status": "declined"}, {"X-JellyNotify-Token": token})
+    thread.join(10)
+    ok("a notification arrives within a second", answers and answers[0][0] != before and answers[0][1] - sent < 1, answers)
+    ok("waiting needs a login", jf.raw("/JellyNotify/Me/Changes?since=1", token=False)[0] == 401)
+    live = next(n for n in jf.api("/JellyNotify/Me")["notifications"] if n["title"] == "Live")
+    jf.login("admin")
+    jf.api("/JellyNotify/Me/Notifications/" + live["id"], "DELETE")
+    jf.login("alice")
+    ok("nobody can remove notifications of others", "Live" in titles_of(jf))
+    jf.api("/JellyNotify/Me/Notifications/" + live["id"], "DELETE")
+    ok("a single notification can be removed", "Live" not in titles_of(jf))
     ok("notifications can be marked as read", all(n["read"] for n in jf.api("/JellyNotify/Me")["notifications"]))
     jf.api("/JellyNotify/Me/Notifications", "DELETE")
     ok("and cleared, only the own ones", jf.api("/JellyNotify/Me")["notifications"] == [] and titles("admin") != [])

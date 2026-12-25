@@ -120,6 +120,49 @@ public class Tests
     }
 
     [Fact]
+    public async Task WaitingPagesHearOnlyAboutTheirOwnUser()
+    {
+        var live = new LiveUpdates();
+        var (alice, bob) = (Guid.NewGuid(), Guid.NewGuid());
+        var start = live.Revision(alice);
+        var patience = TimeSpan.FromSeconds(20);
+        Assert.NotEqual(1, await live.WaitAsync(alice, 1, patience, default));
+        var waiting = live.WaitAsync(alice, start, patience, default);
+        live.Touch(bob);
+        await Task.Delay(50);
+        Assert.False(waiting.IsCompleted);
+        live.Touch(alice);
+        Assert.Equal(start + 1, await waiting);
+        Assert.Equal(start + 1, await live.WaitAsync(alice, start + 1, TimeSpan.FromMilliseconds(20), default));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => live.WaitAsync(alice, start + 1, patience, new CancellationToken(true)));
+
+        Parallel.For(0, 1000, _ => live.Touch(bob));
+        Assert.Equal(start + 1001, live.Revision(bob));
+    }
+
+    [Fact]
+    public void HandledRequestsAreKnownAndLimited()
+    {
+        var state = new State { Seen = ["a", "b"] };
+        state.Remember("b");
+        state.Remember("c");
+        Assert.Equal(["a", "b", "c"], state.Seen);
+        state.TrimSeen(2);
+        Assert.False(state.Knows("a"));
+        Assert.True(state.Knows("c"));
+    }
+
+    [Fact]
+    public void AppsGetTheLanguageOfTheServer()
+    {
+        var note = new Notification { Title = "Heat", MediaType = "movie", ItemId = Guid.NewGuid(), Text = Wording.Standard("movie", Kinds.Available, true) };
+        Assert.Equal(("Heat is available", "The movie you requested is ready to watch."), Wording.ForApps(note, "en-US"));
+        Assert.Equal(("Heat ist da", "Dein Wunsch ist jetzt verfügbar."), Wording.ForApps(note, "de"));
+        note.Text = "Own text";
+        Assert.Equal("Own text", Wording.ForApps(note, "de").Text);
+    }
+
+    [Fact]
     public void StoreSurvivesRestartAndBadFiles()
     {
         var path = Path.Combine(Directory.CreateTempSubdirectory().FullName, "state.json");

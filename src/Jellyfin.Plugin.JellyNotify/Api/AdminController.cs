@@ -47,6 +47,9 @@ public class AdminController : ControllerBase
             waiting = s.Pending.Count,
             sent = s.Notifications.Count,
             unread = s.Notifications.Count(n => !n.Read),
+            openWishes = s.Wishes.Count(w => w.Status == "open"),
+            themes = UserController.Themes,
+            layouts = UserController.Layouts,
             users = users.Select(u => new { id = u.Id.ToString("N"), name = u.Name }),
             wishes = s.Wishes.OrderBy(w => w.Status == "open" ? 0 : 1).ThenByDescending(w => w.Created).Take(100)
                 .Select(w => new { id = w.Id, user = Name(w.UserId), title = w.Title, mediaType = w.MediaType, year = w.Year, note = w.Note, status = w.Status, created = w.Created }).ToList(),

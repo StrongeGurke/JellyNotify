@@ -55,7 +55,7 @@ public sealed class Store
             var result = write(_state);
             Trim();
             var temporary = _path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(_state));
+            File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(_state));
             File.Move(temporary, _path, true);
             return result;
         }
@@ -69,10 +69,7 @@ public sealed class Store
 
     private void Trim()
     {
-        if (_state.Seen.Count > MaxSeen)
-        {
-            _state.Seen.RemoveRange(0, _state.Seen.Count - MaxSeen);
-        }
+        _state.TrimSeen(MaxSeen);
 
         foreach (var group in _state.Notifications.GroupBy(n => n.UserId).Where(g => g.Count() > MaxPerUser).ToList())
         {

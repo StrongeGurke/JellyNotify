@@ -9,17 +9,52 @@
     <div data-role="content">
         <div class="content-primary">
             <style>
-                #JellyNotifyPage .jnSection { margin-bottom: 2.5em; }
-                #JellyNotifyPage .jnResult { min-height: 1.4em; margin: .4em 0; }
+                #JellyNotifyPage { --a: #7c6cff; --b: #4aa8ff; --line: rgba(140, 150, 180, .22); }
+                #JellyNotifyPage .jnWrap { max-width: 62em; margin: 0 auto; }
+                #JellyNotifyPage form { max-width: none; }
+                #JellyNotifyPage .jnHero { display: flex; flex-wrap: wrap; align-items: center; gap: 1.1em; padding: 1.5em 1.7em; border-radius: 1.2em; color: #fff; background: radial-gradient(circle at 85% 0, rgba(255, 255, 255, .28), transparent 45%), linear-gradient(120deg, #5b46e8, #2c86e6); }
+                #JellyNotifyPage .jnHero svg { width: 3.2em; height: 3.2em; fill: #fff; flex: none; }
+                #JellyNotifyPage .jnHero h1 { margin: 0; font-size: 1.75em; line-height: 1.2; }
+                #JellyNotifyPage .jnHero p { margin: .2em 0 0; }
+                #JellyNotifyPage .jnHero > div { flex: 1 1 18em; }
+                #JellyNotifyPage .jnStats { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr)); gap: .8em; margin: 1em 0; }
+                #JellyNotifyPage .jnStat, #JellyNotifyPage .jnSection { border: 1px solid var(--line); border-radius: 1em; background: rgba(140, 150, 180, .07); }
+                #JellyNotifyPage .jnStat { padding: .8em 1em; }
+                #JellyNotifyPage .jnStat strong { display: block; font-size: 1.6em; line-height: 1.25; }
+                #JellyNotifyPage .jnSection { padding: 1.3em 1.4em; margin-bottom: 1em; }
+                #JellyNotifyPage .jnSection h2 { margin: 0 0 .5em; font-size: 1.25em; }
+                #JellyNotifyPage .jnSection > p { margin: 0 0 1em; }
+                #JellyNotifyPage .jnTwo { display: grid; grid-template-columns: repeat(auto-fit, minmax(19em, 1fr)); gap: 1em; align-items: start; }
+                #JellyNotifyPage .jnTwo .jnSection { height: 100%; box-sizing: border-box; }
+                #JellyNotifyPage .checkboxContainer { margin-bottom: 1em; }
+                #JellyNotifyPage #jnStatus { margin-bottom: 1em; }
+                #JellyNotifyPage .jnResult { min-height: 1.4em; margin: .4em 0 0; }
+                #JellyNotifyPage .jnLine { display: flex; gap: .6em; align-items: baseline; margin: .3em 0; }
+                #JellyNotifyPage .jnLine::before { content: ""; width: .6em; height: .6em; border-radius: 50%; background: #30c48d; flex: none; }
+                #JellyNotifyPage .jnLine.jnBad::before { background: #ff6b6b; }
                 #JellyNotifyPage code { word-break: break-all; user-select: all; }
                 #JellyNotifyPage table { width: 100%; border-collapse: collapse; }
-                #JellyNotifyPage td { padding: .4em .5em; border-bottom: 1px solid rgba(128,128,128,.25); vertical-align: top; }
+                #JellyNotifyPage td { padding: .6em .5em; border-bottom: 1px solid var(--line); vertical-align: top; }
+                #JellyNotifyPage tr:last-child td { border-bottom: 0; }
+                #JellyNotifyPage .jnCopy { margin-left: .6em; padding: .15em .7em; border: 1px solid var(--line); border-radius: 99px; background: none; color: inherit; font: inherit; font-size: .85em; cursor: pointer; }
+                #JellyNotifyPage .jnCopy:hover, #JellyNotifyPage .jnCopy:focus-visible { border-color: var(--b); }
+                #JellyNotifyPage .jnStage { position: relative; transform: translateZ(0); height: 34em; margin: 1em 0; border-radius: 1em; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(160deg, #1d2433, #0c0f16); }
+                #JellyNotifyPage .jnSave { position: sticky; bottom: .8em; z-index: 5; margin-bottom: 1em; }
             </style>
-            <h1>JellyNotify</h1>
-            <p>Tells your users when their requests are ready to watch. Connect a request app, add webhooks, or turn on the built-in wishlist. You can combine them.</p>
-            <p id="jnStatus" class="fieldDescription"></p>
+            <div class="jnWrap">
+            <div class="jnHero">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+                <div>
+                    <h1>JellyNotify</h1>
+                    <p>Tells your users the moment their requests are ready to watch.</p>
+                </div>
+                <span id="jnVersion"></span>
+            </div>
+            <div class="jnStats" id="jnStats"></div>
+            <div id="jnStatus" role="status"></div>
 
             <form id="jnForm">
+                <div class="jnTwo">
                 <div class="jnSection">
                     <h2>Seerr, Overseerr or Jellyseerr</h2>
                     <p>Easiest setup: enter the address and API key (Settings, General). JellyNotify checks for finished requests by itself.</p>
@@ -31,10 +66,12 @@
 
                 <div class="jnSection">
                     <h2>Ombi</h2>
+                    <p>Address and API key are in Ombi under Settings, Configuration, General.</p>
                     <div class="inputContainer"><input is="emby-input" type="url" id="OmbiUrl" label="Server address" placeholder="http://localhost:3579"></div>
                     <div class="inputContainer"><input is="emby-input" type="password" id="OmbiApiKey" label="API key" autocomplete="off"></div>
                     <button is="emby-button" type="button" class="raised jnTest" data-source="ombi"><span>Test connection</span></button>
                     <p class="jnResult" id="ombiResult"></p>
+                </div>
                 </div>
 
                 <div class="jnSection">
@@ -60,23 +97,27 @@
                     <h2>Appearance</h2>
                     <div class="selectContainer"><select is="emby-select" id="DefaultTheme" label="Default theme"></select></div>
                     <div class="selectContainer"><select is="emby-select" id="DefaultLayout" label="Default popup style"></select></div>
+                    <div id="jnPreview" style="display:none">
+                        <div class="jnStage" id="jnStage" role="img" aria-label="Preview"></div>
+                        <button is="emby-button" type="button" class="raised" id="jnTry"><span>Show it full size</span></button>
+                    </div>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="AllowUserAppearance"><span>Users may choose their own theme and style</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="InjectScript"><span>Add the bell and popups to the web interface</span></label>
                 </div>
 
-                <button is="emby-button" type="submit" class="raised button-submit block"><span>Save</span></button>
+                <button is="emby-button" type="submit" class="raised button-submit block jnSave"><span>Save</span></button>
             </form>
 
             <div class="jnSection">
                 <h2>Webhooks (optional)</h2>
                 <p>Webhooks deliver instantly and cover Sonarr, Radarr, bots and scripts. Replace the host with an address the sending app can reach. Keep the token private.</p>
-                <p>Token: <code id="jnToken"></code></p>
+                <p>Token: <code id="jnToken"></code><button type="button" class="jnCopy" data-copy="jnToken">Copy</button></p>
                 <table>
-                    <tr><td>Seerr family</td><td><code id="hookSeerr"></code><br>Put the token in "Authorization Header".</td></tr>
-                    <tr><td>Ombi</td><td><code id="hookOmbi"></code><br>Put the token in "Application Token".</td></tr>
-                    <tr><td>Radarr</td><td><code id="hookRadarr"></code><br>"On File Import". Requires request tags in Seerr.</td></tr>
-                    <tr><td>Sonarr</td><td><code id="hookSonarr"></code><br>"On File Import". Requires request tags in Seerr.</td></tr>
-                    <tr><td>Anything else</td><td><code id="hookGeneric"></code><br>POST JSON: <code>{"user":"alice","title":"Dune","type":"movie","tmdbId":438631}</code></td></tr>
+                    <tr><td>Seerr family</td><td><code id="hookSeerr"></code><button type="button" class="jnCopy" data-copy="hookSeerr">Copy</button><br>Put the token in "Authorization Header".</td></tr>
+                    <tr><td>Ombi</td><td><code id="hookOmbi"></code><button type="button" class="jnCopy" data-copy="hookOmbi">Copy</button><br>Put the token in "Application Token".</td></tr>
+                    <tr><td>Radarr</td><td><code id="hookRadarr"></code><button type="button" class="jnCopy" data-copy="hookRadarr">Copy</button><br>"On File Import". Requires request tags in Seerr.</td></tr>
+                    <tr><td>Sonarr</td><td><code id="hookSonarr"></code><button type="button" class="jnCopy" data-copy="hookSonarr">Copy</button><br>"On File Import". Requires request tags in Seerr.</td></tr>
+                    <tr><td>Anything else</td><td><code id="hookGeneric"></code><button type="button" class="jnCopy" data-copy="hookGeneric">Copy</button><br>POST JSON: <code>{"user":"alice","title":"Dune","type":"movie","tmdbId":438631}</code></td></tr>
                 </table>
                 <button is="emby-button" type="button" class="raised" id="jnNewToken"><span>Create a new token</span></button>
             </div>
@@ -94,6 +135,7 @@
                 <h2>Wishlist</h2>
                 <table id="jnWishes"></table>
             </div>
+            </div>
         </div>
     </div>
 
@@ -104,9 +146,137 @@
             var texts = ['SeerrUrl', 'SeerrApiKey', 'OmbiUrl', 'OmbiApiKey', 'UserMapping', 'DefaultTheme', 'DefaultLayout'];
             var numbers = ['PollSeconds', 'WaitForLibraryMinutes', 'WishesPerUser'];
             var checks = ['NotifyPartial', 'NotifyDeclined', 'NativeMessages', 'EnableWishlist', 'AllowUserAppearance', 'InjectScript'];
-            var themes = ['jellyfin', 'midnight', 'amoled', 'daylight', 'neon', 'sunset', 'forest'];
-            var layouts = ['spotlight', 'toast', 'banner', 'sheet'];
+            var themes = ['jellyfin', 'midnight', 'aurora', 'cinema', 'amoled', 'daylight', 'neon', 'sunset', 'forest'];
+            var layouts = ['spotlight', 'island', 'toast', 'banner', 'sheet'];
             var q = function (id) { return page.querySelector('#' + id); };
+
+            var DE = {
+                "Tells your users the moment their requests are ready to watch.": "Sagt deinen Nutzern sofort Bescheid, wenn ihre Wünsche verfügbar sind.",
+                "Seerr, Overseerr or Jellyseerr": "Seerr, Overseerr oder Jellyseerr",
+                "Easiest setup: enter the address and API key (Settings, General). JellyNotify checks for finished requests by itself.": "Am einfachsten: Adresse und API-Schlüssel eintragen (Einstellungen, Allgemein). JellyNotify sucht selbst nach erfüllten Wünschen.",
+                "Address and API key are in Ombi under Settings, Configuration, General.": "Den API-Schlüssel findest du in Ombi unter Settings, Configuration, General.",
+                "Server address": "Serveradresse",
+                "API key": "API-Schlüssel",
+                "Test connection": "Verbindung testen",
+                "Behavior": "Verhalten",
+                "Check request apps every (seconds)": "Wunsch-Apps prüfen alle (Sekunden)",
+                "Wait for the title to appear in the library (minutes)": "Warten, bis der Titel in der Bibliothek ist (Minuten)",
+                "The popup is sent as soon as Jellyfin has the title, or after this time. 0 sends at once.": "Das Popup kommt, sobald Jellyfin den Titel hat, spätestens nach dieser Zeit. 0 sendet sofort.",
+                "Notify when a series is partly available": "Auch melden, wenn eine Serie teilweise verfügbar ist",
+                "Notify about declined requests": "Abgelehnte Wünsche melden",
+                "Also send a short message to TV and native apps that are open": "Geöffneten TV- und nativen Apps eine kurze Nachricht schicken",
+                "Built-in wishlist: users can wish for titles without a request app": "Eingebaute Wunschliste: Wünsche ohne zusätzliche App",
+                "Open wishes per user": "Offene Wünsche pro Nutzer",
+                "User mapping": "Nutzerzuordnung",
+                "Only needed when names differ. One per line: name in the request app = Jellyfin user name.": "Nur nötig, wenn Namen abweichen. Pro Zeile: Name in der Wunsch-App = Jellyfin-Nutzername.",
+                "Appearance": "Aussehen",
+                "Default theme": "Standard-Farbwelt",
+                "Default popup style": "Standard-Popup-Stil",
+                "Show it full size": "In voller Größe zeigen",
+                "Preview": "Vorschau",
+                "Users may choose their own theme and style": "Nutzer dürfen Farbwelt und Stil selbst wählen",
+                "Add the bell and popups to the web interface": "Glocke und Popups in die Weboberfläche einfügen",
+                "Save": "Speichern",
+                "Webhooks (optional)": "Webhooks (optional)",
+                "Webhooks deliver instantly and cover Sonarr, Radarr, bots and scripts. Replace the host with an address the sending app can reach. Keep the token private.": "Webhooks melden sofort und decken Sonarr, Radarr, Bots und Skripte ab. Ersetze den Host durch eine Adresse, die die sendende App erreicht. Halte das Token geheim.",
+                "Token:": "Token:",
+                "Seerr family": "Seerr-Familie",
+                "Anything else": "Alles andere",
+                "Put the token in \"Authorization Header\".": "Das Token gehört in „Authorization Header“.",
+                "Put the token in \"Application Token\".": "Das Token gehört in „Application Token“.",
+                "\"On File Import\". Requires request tags in Seerr.": "„On File Import“. Braucht Anfrage-Tags in Seerr.",
+                "POST JSON:": "POST JSON:",
+                "Create a new token": "Neues Token erzeugen",
+                "Copy": "Kopieren",
+                "Copied": "Kopiert",
+                "Send a message": "Nachricht senden",
+                "Recipient": "Empfänger",
+                "Title": "Titel",
+                "Message": "Nachricht",
+                "Send": "Senden",
+                "Wishlist": "Wunschliste",
+                "Everyone": "Alle",
+                "No wishes yet.": "Noch keine Wünsche.",
+                "Done": "Erledigt",
+                "Decline": "Ablehnen",
+                "Delete": "Löschen",
+                "open": "offen",
+                "fulfilled": "erfüllt",
+                "declined": "abgelehnt",
+                "movie": "Film",
+                "series": "Serie",
+                "music": "Musik",
+                "book": "Buch",
+                "Testing...": "Teste ...",
+                "The test failed.": "Der Test ist fehlgeschlagen.",
+                "Existing webhooks stop working until you update them.": "Bestehende Webhooks funktionieren erst wieder, wenn du sie anpasst.",
+                "Create a new token?": "Neues Token erzeugen?",
+                "Title and message are required.": "Titel und Nachricht werden gebraucht.",
+                "Sent.": "Gesendet.",
+                "Notifications": "Mitteilungen",
+                "Unread": "Ungelesen",
+                "Waiting for the library": "Warten auf die Bibliothek",
+                "Open wishes": "Offene Wünsche",
+                "No request app is connected yet. Enter one below, use a webhook, or turn on the wishlist.": "Noch keine Wunsch-App verbunden. Trage unten eine ein, nutze einen Webhook oder schalte die Wunschliste ein.",
+                "No Jellyfin user found for: {0}. Add them to the user mapping.": "Kein Jellyfin-Nutzer gefunden für: {0}. Trage sie in die Nutzerzuordnung ein.",
+                "Spotlight": "Rampenlicht",
+                "Island": "Insel",
+                "Toast": "Karte",
+                "Banner": "Banner",
+                "Sheet": "Leiste",
+                "Midnight": "Mitternacht",
+                "Cinema": "Kino",
+                "Daylight": "Tageslicht",
+                "Sunset": "Abendrot",
+                "Forest": "Wald"
+            };
+
+            function t(text, value) {
+                var german = /^de/i.test(document.documentElement.lang || navigator.language || '');
+                return ((german && DE[text]) || text).replace('{0}', value);
+            }
+
+            function translate() {
+                var walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+                var node;
+                while ((node = walker.nextNode())) {
+                    var english = node.textContent.trim();
+                    if (DE[english] && !/STYLE|SCRIPT/.test(node.parentNode.tagName)) { node.textContent = node.textContent.replace(english, t(english)); }
+                }
+                page.querySelectorAll('[label], [aria-label]').forEach(function (item) {
+                    ['label', 'aria-label'].forEach(function (name) {
+                        if (DE[item.getAttribute(name)]) { item.setAttribute(name, t(item.getAttribute(name))); }
+                    });
+                });
+            }
+
+            translate();
+
+            function preview() {
+                // The real popup, drawn by the same code that your users get.
+                var client = window.__jellyNotify;
+                q('jnPreview').style.display = client && client.card ? '' : 'none';
+                if (!client || !client.card) { return; }
+                q('jnStage').textContent = '';
+                q('jnStage').appendChild(client.card({ theme: q('DefaultTheme').value, layout: q('DefaultLayout').value }));
+            }
+
+            function stat(value, label) {
+                var box = document.createElement('div');
+                box.className = 'jnStat';
+                var number = document.createElement('strong');
+                number.textContent = value;
+                box.appendChild(number);
+                box.appendChild(document.createTextNode(t(label)));
+                q('jnStats').appendChild(box);
+            }
+
+            function line(text, ok) {
+                var node = document.createElement('div');
+                node.className = 'jnLine' + (ok ? '' : ' jnBad');
+                node.appendChild(document.createElement('span')).textContent = text;
+                q('jnStatus').appendChild(node);
+            }
 
             function request(method, path, body) {
                 var options = { type: method, url: ApiClient.getUrl('JellyNotify/Admin/' + path) };
@@ -138,6 +308,7 @@
                     texts.concat(numbers).forEach(function (name) { q(name).value = config[name] === null || config[name] === undefined ? '' : config[name]; });
                     checks.forEach(function (name) { q(name).checked = !!config[name]; });
                     hooks(config.WebhookToken);
+                    preview();
                     Dashboard.hideLoadingMsg();
                 });
                 status(true);
@@ -145,34 +316,43 @@
 
             function status(fillUsers) {
                 request('GET', 'Status').then(function (s) {
-                    var lines = ['Version ' + s.version + '. ' + s.sent + ' notifications, ' + s.unread + ' unread, ' + s.waiting + ' waiting for the library.'];
-                    Object.keys(s.sources).forEach(function (name) {
-                        lines.push(name + ': ' + (s.sources[name].ok ? '' : 'error. ') + s.sources[name].message);
+                    q('jnVersion').textContent = s.version;
+                    q('jnStats').textContent = '';
+                    stat(s.sent, 'Notifications');
+                    stat(s.unread, 'Unread');
+                    stat(s.waiting, 'Waiting for the library');
+                    stat(s.openWishes, 'Open wishes');
+                    q('jnStatus').textContent = '';
+                    var names = Object.keys(s.sources);
+                    names.forEach(function (name) {
+                        line(name.charAt(0).toUpperCase() + name.slice(1) + ': ' + s.sources[name].message, s.sources[name].ok);
                     });
-                    if (s.unmatched.length) { lines.push('No Jellyfin user found for: ' + s.unmatched.join(', ') + '. Add them to the user mapping.'); }
-                    q('jnStatus').textContent = lines.join(' ');
+                    if (!names.length && !q('SeerrUrl').value && !q('OmbiUrl').value && !q('EnableWishlist').checked && !s.sent) {
+                        line(t('No request app is connected yet. Enter one below, use a webhook, or turn on the wishlist.'), false);
+                    }
+                    if (s.unmatched.length) { line(t('No Jellyfin user found for: {0}. Add them to the user mapping.', s.unmatched.join(', ')), false); }
 
                     if (fillUsers) {
                         var select = q('jnRecipient');
                         select.textContent = '';
-                        option(select, '', 'Everyone');
+                        option(select, '', t('Everyone'));
                         s.users.forEach(function (u) { option(select, u.id, u.name); });
                     }
 
                     var table = q('jnWishes');
                     table.textContent = '';
-                    if (!s.wishes.length) { table.insertRow().insertCell().textContent = 'No wishes yet.'; }
+                    if (!s.wishes.length) { table.insertRow().insertCell().textContent = t('No wishes yet.'); }
                     s.wishes.forEach(function (wish) {
                         var row = table.insertRow();
                         row.insertCell().textContent = wish.title + (wish.year ? ' (' + wish.year + ')' : '') + (wish.note ? ' - ' + wish.note : '');
-                        row.insertCell().textContent = wish.user + ', ' + wish.mediaType + ', ' + wish.status;
+                        row.insertCell().textContent = wish.user + ', ' + t(wish.mediaType) + ', ' + t(wish.status);
                         var actions = row.insertCell();
                         (wish.status === 'open' ? ['fulfilled', 'declined', 'delete'] : ['delete']).forEach(function (action) {
                             var b = document.createElement('button');
                             b.type = 'button';
                             b.className = 'emby-button button-link';
                             b.style.marginRight = '1em';
-                            b.textContent = { fulfilled: 'Done', declined: 'Decline', delete: 'Delete' }[action];
+                            b.textContent = t({ fulfilled: 'Done', declined: 'Decline', delete: 'Delete' }[action]);
                             b.addEventListener('click', function () {
                                 request('POST', 'Wishes/' + wish.id, { status: action }).then(function () { status(false); });
                             });
@@ -182,8 +362,26 @@
                 });
             }
 
-            themes.forEach(function (t) { option(q('DefaultTheme'), t, t.charAt(0).toUpperCase() + t.slice(1)); });
-            layouts.forEach(function (t) { option(q('DefaultLayout'), t, t.charAt(0).toUpperCase() + t.slice(1)); });
+            function label(v) { return t(v.charAt(0).toUpperCase() + v.slice(1)); }
+            themes.forEach(function (v) { option(q('DefaultTheme'), v, label(v)); });
+            layouts.forEach(function (v) { option(q('DefaultLayout'), v, label(v)); });
+            q('DefaultTheme').addEventListener('change', preview);
+            q('DefaultLayout').addEventListener('change', preview);
+            q('jnTry').addEventListener('click', function () {
+                window.__jellyNotify.preview({ theme: q('DefaultTheme').value, layout: q('DefaultLayout').value });
+            });
+            page.querySelectorAll('.jnCopy').forEach(function (b) {
+                b.addEventListener('click', function () {
+                    var code = q(b.getAttribute('data-copy'));
+                    var done = function () {
+                        b.textContent = t('Copied');
+                        window.setTimeout(function () { b.textContent = t('Copy'); }, 1500);
+                    };
+                    var select = function () { window.getSelection().selectAllChildren(code); if (document.execCommand('copy')) { done(); } };
+                    // Without https the browser has no clipboard interface.
+                    if (navigator.clipboard) { navigator.clipboard.writeText(code.textContent).then(done, select); } else { select(); }
+                });
+            });
 
             page.addEventListener('pageshow', load);
 
@@ -207,14 +405,14 @@
                     var source = button.getAttribute('data-source');
                     var prefix = source === 'seerr' ? 'Seerr' : 'Ombi';
                     var result = q(source + 'Result');
-                    result.textContent = 'Testing...';
+                    result.textContent = t('Testing...');
                     request('POST', 'Test', { source: source, url: q(prefix + 'Url').value.trim(), apiKey: q(prefix + 'ApiKey').value.trim() })
-                        .then(function (answer) { result.textContent = answer.message; }, function () { result.textContent = 'The test failed.'; });
+                        .then(function (answer) { result.textContent = answer.message; }, function () { result.textContent = t('The test failed.'); });
                 });
             });
 
             q('jnNewToken').addEventListener('click', function () {
-                Dashboard.confirm('Existing webhooks stop working until you update them.', 'Create a new token?', function (ok) {
+                Dashboard.confirm(t('Existing webhooks stop working until you update them.'), t('Create a new token?'), function (ok) {
                     if (ok) { request('POST', 'Token').then(load); }
                 });
             });
@@ -222,7 +420,7 @@
             q('jnSend').addEventListener('click', function () {
                 request('POST', 'Broadcast', { title: q('jnTitle').value, message: q('jnMessage').value, userId: q('jnRecipient').value })
                     .then(function (answer) {
-                        q('sendResult').textContent = answer.message;
+                        q('sendResult').textContent = answer.ok ? t('Sent.') : t(answer.message);
                         if (answer.ok) { q('jnTitle').value = ''; q('jnMessage').value = ''; }
                     });
             });

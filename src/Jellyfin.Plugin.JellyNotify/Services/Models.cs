@@ -118,6 +118,30 @@ public sealed class State
     /// <summary>Request keys already handled, oldest first.</summary>
     public List<string> Seen { get; set; } = [];
 
+    private HashSet<string>? _known;
+
+    public bool Knows(string key) => Known().Contains(key);
+
+    public void Remember(string key)
+    {
+        if (Known().Add(key))
+        {
+            Seen.Add(key);
+        }
+    }
+
+    /// <summary>Forgets the oldest keys beyond the limit.</summary>
+    public void TrimSeen(int limit)
+    {
+        if (Seen.Count > limit)
+        {
+            Seen.RemoveRange(0, Seen.Count - limit);
+            _known = null;
+        }
+    }
+
+    private HashSet<string> Known() => _known ??= Seen.ToHashSet();
+
     /// <summary>Sources whose history has been recorded without notifying.</summary>
     public List<string> Baselines { get; set; } = [];
 

@@ -40,11 +40,13 @@ Tested with a real Seerr 3.5 connection; Ombi, Sonarr and Radarr are tested agai
 
 ## Features
 
-- **Popups** when a request is ready or declined, never during playback.
+- **Popups** with artwork when a request is ready or declined, never during playback.
+- **Live**: a popup appears the moment the title is there, without reloading.
 - **Notification bell** with history and unread badge.
-- **Seven themes** (Jellyfin, Midnight, AMOLED, Daylight, Neon, Sunset, Forest), **four popup styles** (spotlight, toast, banner, sheet) and an own accent color. You set the default, users may pick their own.
+- **Nine themes** (Jellyfin, Midnight, Aurora, Cinema, AMOLED, Daylight, Neon, Sunset, Forest), **five popup styles** (spotlight, island, toast, banner, sheet) and an own accent color. You set the default, users may pick their own.
 - **Waits for the library**: the message is sent when Jellyfin really has the title.
 - **Optional wishlist** for servers without a request app. Wishes are fulfilled automatically when the title shows up.
+- **English and German**, by the language of each user.
 - **Messages from the admin** to everyone or one user.
 - **TV and native apps** that are open get Jellyfin's standard message.
 - Nothing is loaded from other sites, and no file of your Jellyfin installation is changed.
@@ -69,6 +71,7 @@ Automatically tested on Linux with the official Docker images.
 | Nobody is notified | The settings page lists requesters without a matching Jellyfin user. Add them to **User mapping**. |
 | Old requests are missing | Intended: only requests finished after connecting are announced. |
 | Connection test fails | The address must be reachable **from the Jellyfin server**. In Docker, `localhost` means the Jellyfin container. |
+| Popups come late | A proxy that ends requests after less than 30 seconds delays them a little. |
 | Webhook does nothing | Check the token. See [docs/WEBHOOKS.md](docs/WEBHOOKS.md). |
 
 ## More

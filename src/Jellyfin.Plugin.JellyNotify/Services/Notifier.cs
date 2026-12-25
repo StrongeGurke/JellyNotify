@@ -1,3 +1,4 @@
+using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Session;
 using Microsoft.Extensions.Logging;
@@ -17,16 +18,20 @@ public sealed class Notifier
     private readonly UserDirectory _users;
     private readonly MediaFinder _media;
     private readonly ISessionManager _sessions;
+    private readonly IServerConfigurationManager _server;
+    private readonly LiveUpdates _live;
     private readonly ILogger<Notifier> _logger;
     private readonly object _ingestLock = new();
     private readonly Dictionary<string, DateTime> _unmatched = new(StringComparer.OrdinalIgnoreCase);
 
-    public Notifier(Store store, UserDirectory users, MediaFinder media, ISessionManager sessions, ILogger<Notifier> logger)
+    public Notifier(Store store, UserDirectory users, MediaFinder media, ISessionManager sessions, IServerConfigurationManager server, LiveUpdates live, ILogger<Notifier> logger)
     {
         _store = store;
         _users = users;
         _media = media;
         _sessions = sessions;
+        _server = server;
+        _live = live;
         _logger = logger;
     }
 
@@ -68,7 +73,7 @@ public sealed class Notifier
         {
             var key = $"{userId:N}|{request.Key}|{request.Kind}";
             var mediaKey = MediaKey(request);
-            if (_store.Read(s => s.Seen.Contains(key) || s.Seen.Contains(History(request))))
+            if (_store.Read(s => s.Knows(key) || s.Knows(History(request))))
             {
                 return "duplicate";
             }
@@ -78,7 +83,7 @@ public sealed class Notifier
                 || s.Pending.Any(p => p.UserId == userId && MediaKey(p.Event) == mediaKey && p.Event.Kind == request.Kind));
             if (duplicate)
             {
-                _store.Write(s => Remember(s, key));
+                _store.Write(s => s.Remember(key));
                 return "duplicate";
             }
 
@@ -87,13 +92,13 @@ public sealed class Notifier
             {
                 _store.Write(s =>
                 {
-                    Remember(s, key);
+                    s.Remember(key);
                     s.Pending.Add(new PendingEvent { UserId = userId.Value, Event = request, Deadline = DateTime.UtcNow.AddMinutes(config.WaitForLibraryMinutes) });
                 });
                 return "waiting";
             }
 
-            _store.Write(s => Remember(s, key));
+            _store.Write(s => s.Remember(key));
             Deliver(userId.Value, request, item);
             return "queued";
         }
@@ -106,8 +111,11 @@ public sealed class Notifier
     public void Skip(IReadOnlyList<RequestEvent> requests, string baseline)
         => _store.Write(s =>
         {
-            var seen = s.Seen.ToHashSet();
-            s.Seen.AddRange(requests.Select(History).Where(seen.Add));
+            foreach (var request in requests)
+            {
+                s.Remember(History(request));
+            }
+
             s.Baselines.Add(baseline);
         });
 
@@ -182,14 +190,6 @@ public sealed class Notifier
         }
     }
 
-    private static void Remember(State state, string key)
-    {
-        if (!state.Seen.Contains(key))
-        {
-            state.Seen.Add(key);
-        }
-    }
-
     private static string History(RequestEvent request) => $"*|{request.Key}|{request.Kind}";
 
     private static string MediaKey(RequestEvent request)
@@ -203,18 +203,7 @@ public sealed class Notifier
 
     private void Deliver(Guid userId, RequestEvent request, Guid? item)
     {
-        var noun = request.MediaType switch
-        {
-            "movie" => "movie",
-            "series" => "series",
-            "music" => "music",
-            "book" => "book",
-            _ => "title",
-        };
-        var text = !string.IsNullOrWhiteSpace(request.Text) ? request.Text
-            : request.Kind == Kinds.Declined ? $"Your request for this {noun} was declined."
-            : item is null ? $"The {noun} you requested has been added."
-            : $"The {noun} you requested is ready to watch.";
+        var text = string.IsNullOrWhiteSpace(request.Text) ? Wording.Standard(request.MediaType, request.Kind, item is not null) : request.Text;
         Add(new Notification
         {
             UserId = userId,
@@ -231,6 +220,7 @@ public sealed class Notifier
     private void Add(Notification notification)
     {
         _store.Write(s => s.Notifications.Add(notification));
+        _live.Touch(notification.UserId);
         if (Plugin.Instance!.Configuration.NativeMessages)
         {
             _ = SendToAppsAsync(notification);
@@ -247,8 +237,8 @@ public sealed class Notifier
         {
             try
             {
-                var header = notification.Kind == Kinds.Available ? $"{notification.Title} is available" : notification.Title;
-                var command = new MessageCommand { Header = header, Text = notification.Text, TimeoutMs = 10000 };
+                var (header, text) = Wording.ForApps(notification, _server.Configuration.UICulture);
+                var command = new MessageCommand { Header = header, Text = text, TimeoutMs = 10000 };
                 await _sessions.SendMessageCommand(null, session.Id, command, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex)
