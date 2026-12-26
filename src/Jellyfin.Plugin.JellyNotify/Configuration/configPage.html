@@ -38,7 +38,10 @@
                 #JellyNotifyPage tr:last-child td { border-bottom: 0; }
                 #JellyNotifyPage .jnCopy { margin-left: .6em; padding: .15em .7em; border: 1px solid var(--line); border-radius: 99px; background: none; color: inherit; font: inherit; font-size: .85em; cursor: pointer; }
                 #JellyNotifyPage .jnCopy:hover, #JellyNotifyPage .jnCopy:focus-visible { border-color: var(--b); }
-                #JellyNotifyPage .jnStage { position: relative; transform: translateZ(0); height: 34em; margin: 1em 0; border-radius: 1em; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(160deg, #1d2433, #0c0f16); }
+                #JellyNotifyPage .jnStage { position: relative; transform: translateZ(0); height: 34em; transition: height .25s; margin: 1em 0; border-radius: 1em; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(160deg, #1d2433, #0c0f16); }
+                #JellyNotifyPage #jnPreview { margin-bottom: 1.4em; }
+                #JellyNotifyPage .jnStage-island { height: 13em; }
+                #JellyNotifyPage .jnStage-banner { height: 17em; }
                 #JellyNotifyPage .jnSave { position: sticky; bottom: .8em; z-index: 5; margin-bottom: 1em; }
             </style>
             <div class="jnWrap">
@@ -258,6 +261,7 @@
                 var client = window.__jellyNotify;
                 q('jnPreview').style.display = client && client.card ? '' : 'none';
                 if (!client || !client.card) { return; }
+                q('jnStage').className = 'jnStage jnStage-' + q('DefaultLayout').value;
                 q('jnStage').textContent = '';
                 q('jnStage').appendChild(client.card({ theme: q('DefaultTheme').value, layout: q('DefaultLayout').value }));
             }
@@ -368,7 +372,7 @@
                 });
             }
 
-            function label(v) { return t(v.charAt(0).toUpperCase() + v.slice(1)); }
+            function label(v) { return v === 'amoled' ? 'AMOLED' : t(v.charAt(0).toUpperCase() + v.slice(1)); }
             themes.forEach(function (v) { option(q('DefaultTheme'), v, label(v)); });
             layouts.forEach(function (v) { option(q('DefaultLayout'), v, label(v)); });
             q('DefaultTheme').addEventListener('change', preview);

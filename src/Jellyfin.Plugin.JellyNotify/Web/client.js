@@ -43,10 +43,29 @@
     return node;
   }
 
+  function drawing(className, d) {
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    if (className) { svg.setAttribute('class', className); }
+    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+    return svg;
+  }
+
+  /** A drawn cross: unlike a letter it is in the middle of its button in every font. */
+  function crossButton(className, label, onClick) {
+    var node = button(className, null, onClick);
+    node.setAttribute('aria-label', label);
+    node.appendChild(drawing('jn-cross', 'M6 6l12 12M18 6L6 18'));
+    return node;
+  }
+
   function dress(node, chosen) {
     var look = chosen || (data && data.appearance) || {};
     node.classList.add('jn');
-    node.setAttribute('data-theme', look.theme || 'midnight');
+    node.setAttribute('data-theme', look.theme || 'amoled');
     if (look.accent) {
       node.style.setProperty('--jn-accent', look.accent);
       node.style.setProperty('--jn-accent-2', look.accent);
@@ -212,7 +231,7 @@
   }
 
   /** Sideways, and downwards for the sheet. */
-  function swipeable(card, layout, done) {
+  function swipeable(card, content, layout, done) {
     var from = null;
     card.addEventListener('touchstart', function (e) { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
     card.addEventListener('touchmove', function (e) {
@@ -225,7 +244,12 @@
       var x = e.changedTouches[0].clientX - from.clientX;
       var y = e.changedTouches[0].clientY - from.clientY;
       from = null;
-      if (Math.abs(x) > 110 || (layout === 'sheet' && y > 110 && card.scrollTop === 0)) { done(); return; }
+      if (Math.abs(x) > 110) {
+        card.style.setProperty('--jn-exit', 'translateX(' + (x > 0 ? 110 : -110) + '%)');
+        done();
+        return;
+      }
+      if (layout === 'sheet' && y > 110 && content.scrollTop === 0) { done(); return; }
       card.style.transform = '';
       card.style.opacity = '';
     });
@@ -243,12 +267,14 @@
     card.setAttribute('aria-label', heading(note) + ': ' + note.title);
     if (layout === 'spotlight') { card.setAttribute('aria-modal', 'true'); }
 
-    var x = button('jn-x', '\u00d7', actions.done);
-    x.setAttribute('aria-label', t('Close'));
+    // The content scrolls if it must; the cross and the confetti stay outside of it.
+    var content = el('div', 'jn-content');
+    var overArt = note.itemId && /spotlight|toast|sheet/.test(layout);
+    var x = crossButton('jn-x' + (overArt ? ' jn-x--art' : ''), t('Close'), actions.done);
     if (note.itemId) {
       var art = el('div', 'jn-hero');
       art.appendChild(image(note.itemId, 'Backdrop/0', 520));
-      card.appendChild(art);
+      content.appendChild(art);
     }
 
     var body = el('div', 'jn-body');
@@ -260,22 +286,22 @@
       body.appendChild(el('span', 'jn-mark', note.kind === 'available' ? '\u2605' : note.kind === 'declined' ? '\u2212' : '\u2709\ufe0e'));
     }
     var words = el('div', 'jn-words');
-    words.appendChild(el('p', 'jn-kicker', heading(note)));
+    var kicker = el('p', 'jn-kicker', heading(note));
+    if (actions.more) { kicker.appendChild(el('span', 'jn-count', t('+{0} more', actions.more))); }
+    words.appendChild(kicker);
     words.appendChild(el('h2', 'jn-title', note.title));
     words.appendChild(el('p', 'jn-text', t(note.text)));
     body.appendChild(words);
     var row = el('div', 'jn-actions');
     if (note.itemId) { row.appendChild(button('jn-btn jn-btn--primary', '\u25b6\ufe0e ' + t('Watch now'), actions.open)); }
     row.appendChild(button('jn-btn' + (note.itemId ? '' : ' jn-btn--primary'), t(note.itemId ? 'Later' : 'Got it'), actions.done));
-    if (actions.more) {
-      row.appendChild(button('jn-btn jn-btn--link', t('Dismiss all'), actions.all));
-      row.appendChild(el('span', 'jn-count', t('+{0} more', actions.more)));
-    }
+    if (actions.more) { row.appendChild(button('jn-btn jn-btn--link', t('Dismiss all'), actions.all)); }
     body.appendChild(row);
-    card.appendChild(body);
+    content.appendChild(body);
+    card.appendChild(content);
     card.appendChild(x);
     if (note.kind === 'available') { sparkle(card); }
-    if (layout !== 'spotlight') { swipeable(card, layout, actions.done); }
+    if (layout !== 'spotlight') { swipeable(card, content, layout, actions.done); }
     root.appendChild(card);
     return root;
   }
@@ -397,9 +423,7 @@
     node.textContent = '';
 
     var head = el('div', 'jn-head');
-    var x = button('jn-x', '\u00d7', closePanel);
-    x.setAttribute('aria-label', t('Close'));
-    head.appendChild(x);
+    head.appendChild(crossButton('jn-x', t('Close'), closePanel));
     head.appendChild(el('h2', null, t('Notifications')));
     var tabs = el('div', 'jn-tabs');
     tabs.setAttribute('role', 'tablist');
@@ -478,13 +502,12 @@
       row.appendChild(main);
       if (!note.read && !dismissed[note.id]) { row.classList.add('jn-new'); row.appendChild(el('span', 'jn-dot')); }
       holder.appendChild(row);
-      var remove = button('jn-remove', '\u00d7', function () {
+      var remove = crossButton('jn-remove', t('Remove') + ': ' + note.title, function () {
         data.notifications = data.notifications.filter(function (n) { return n.id !== note.id; });
         updateBadge();
         render();
         call('DELETE', 'Me/Notifications/' + note.id).catch(refresh);
       });
-      remove.setAttribute('aria-label', t('Remove') + ': ' + note.title);
       holder.appendChild(remove);
       parent.appendChild(holder);
     });
@@ -571,7 +594,8 @@
 
   function savePreferences() {
     var look = data.appearance;
-    call('POST', 'Me/Preferences', { theme: look.theme, layout: look.layout, accent: look.accent || null, popups: look.popups }).catch(function () {});
+    // Only what this user picked: whoever keeps the default follows it when it changes.
+    call('POST', 'Me/Preferences', { theme: look.ownTheme || null, layout: look.ownLayout || null, accent: look.accent || null, popups: look.popups }).catch(function () {});
   }
 
   function choices(parent, label, values, current, decorate, pick) {
@@ -580,7 +604,7 @@
     values.forEach(function (value) {
       var choice = button('jn-choice', null, function () { pick(value); savePreferences(); render(); });
       decorate(choice, value);
-      choice.appendChild(document.createTextNode(t(value)));
+      choice.appendChild(document.createTextNode(value === 'amoled' ? 'AMOLED' : t(value)));
       choice.setAttribute('data-value', value);
       choice.setAttribute('data-key', label + value);
       choice.setAttribute('aria-pressed', String(value === current));
@@ -609,17 +633,17 @@
       choice.classList.add('jn');
       choice.setAttribute('data-theme', value);
       choice.appendChild(el('span', 'jn-swatch'));
-    }, function (value) { look.theme = value; look.accent = null; });
+    }, function (value) { look.theme = look.ownTheme = value; look.accent = null; });
     choices(parent, t('Popup style'), look.layouts, look.layout, function (choice, value) {
       var screen = el('span', 'jn-screen');
       screen.setAttribute('data-layout', value);
       screen.appendChild(el('i'));
       choice.appendChild(screen);
-    }, function (value) { look.layout = value; });
+    }, function (value) { look.layout = look.ownLayout = value; });
 
     var color = el('input');
     color.type = 'color';
-    color.value = look.accent || '#6ea8ff';
+    color.value = look.accent || window.getComputedStyle(panel.node).getPropertyValue('--jn-accent').trim() || '#ffffff';
     color.addEventListener('change', function () { look.accent = color.value; color.blur(); savePreferences(); render(); });
     parent.appendChild(field(t('Own accent color') + ' ', color));
     if (look.accent) {
@@ -634,13 +658,7 @@
   /* ---------- bell and polling ---------- */
 
   function icon() {
-    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.070-1.630-5.640-4.500-6.320V4a1.500 1.500 0 0 0-3 0v.680C7.640 5.360 6 7.920 6 11v5l-2 2v1h16v-1l-2-2z');
-    svg.appendChild(path);
-    return svg;
+    return drawing('', 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.070-1.630-5.640-4.500-6.320V4a1.500 1.500 0 0 0-3 0v.680C7.640 5.360 6 7.920 6 11v5l-2 2v1h16v-1l-2-2z');
   }
 
   function createBell() {

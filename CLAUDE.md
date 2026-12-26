@@ -24,7 +24,7 @@ python3 tests/e2e/run.py --abi 12 --plugin-dir publish
 
 For Jellyfin 10.11 add `-p:JellyfinAbi=10.11` to the publish command and use `--abi 10.11`. There is no separate linter; `.editorconfig` holds the formatting rules.
 
-`docs/TESTING.md` describes the additional browser test for the web client.
+After a change to `Web/client.js` or `Web/client.css` run `python3 tests/e2e/popups.py` (needs Playwright, no Docker): it checks the layout of all popups. `docs/TESTING.md` describes the additional browser test against a real Jellyfin.
 
 ## Architecture
 
@@ -41,6 +41,8 @@ For Jellyfin 10.11 add `-p:JellyfinAbi=10.11` to the publish command and use `--
 - `Wording` stores the standard sentences in English. The web client translates them for the reader, so a changed sentence must also change in the `DE` object of `Web/client.js`.
 - The settings page `Configuration/configPage.html` is in English and German. The English text is the key in its `DE` object.
 - `Web/client.js` uses no external code and no build step.
+- In a popup only `.jn-content` may scroll. The close button and the confetti are next to it, inside `.jn-card`.
+- The defaults for the look are in `PluginConfiguration`. `ownTheme` and `ownLayout` of `Me` are what the user picked; the client sends only these back, so that a default never becomes a choice.
 - Differences between Jellyfin generations are handled with `JELLYFIN_1011`. The last part of the plugin version is 0 for Jellyfin 10.11 and 1 for Jellyfin 12.
 - Features that search for or download content are out of scope.
 

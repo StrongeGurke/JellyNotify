@@ -51,6 +51,15 @@ def main():
         page = open_as("alice")
         page.locator(".jn-pop .jn-title").wait_for(timeout=40000)
         check("a popup appears after sign-in", page.locator(".jn-pop").count() == 1)
+        check("without a choice it is an AMOLED island", page.locator('.jn-pop[data-layout="island"][data-theme="amoled"]').count() == 1)
+        # Jellyfin's own styles must not move anything.
+        page.wait_for_timeout(1700)
+        off = page.evaluate("""() => {
+          var mid = function (s) { var r = document.querySelector('.jn-pop ' + s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+          var card = mid('.jn-card'), x = mid('.jn-x'), cross = mid('.jn-x svg'), content = document.querySelector('.jn-pop .jn-content');
+          return { cross: Math.max(Math.abs(cross[0] - x[0]), Math.abs(cross[1] - x[1])), button: Math.abs(x[1] - card[1]), hidden: content.scrollHeight - content.clientHeight };
+        }""")
+        check("the cross is centered and nothing scrolls " + str(off), off["cross"] < 0.6 and off["button"] < 1 and off["hidden"] <= 0)
         check("the bell shows unread notifications", page.locator(".jn-bell-badge").is_visible())
         check("the bell is in the header", not page.locator(".jn-bell--floating").count())
         shot(page, "popup-message")
@@ -75,7 +84,7 @@ def main():
         page.locator(".jn-tab", has_text="Appearance").click()
         shot(page, "appearance")
 
-        for layout, theme in (("spotlight", "midnight"), ("island", "aurora"), ("toast", "neon"), ("banner", "daylight"), ("sheet", "cinema")):
+        for layout, theme in (("spotlight", "midnight"), ("island", "amoled"), ("toast", "neon"), ("banner", "daylight"), ("sheet", "cinema")):
             if not page.locator(".jn-panel").count():
                 page.locator(".jn-bell").click()
                 page.locator(".jn-tab", has_text="Appearance").click()
