@@ -30,9 +30,10 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public int WishesPerUser { get; set; } = 20;
 
-    public string DefaultTheme { get; set; } = "midnight";
+    /// <summary>Only for new installations: a saved configuration contains the value that was in use.</summary>
+    public string DefaultTheme { get; set; } = "amoled";
 
-    public string DefaultLayout { get; set; } = "spotlight";
+    public string DefaultLayout { get; set; } = "island";
 
     public bool AllowUserAppearance { get; set; } = true;
 

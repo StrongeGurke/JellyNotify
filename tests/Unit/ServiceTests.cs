@@ -84,6 +84,50 @@ public sealed class ServiceTests : IDisposable
     }
 
     [Fact]
+    public void WithoutAChoiceTheLookIsAmoledAndIsland()
+    {
+        Assert.Equal(("amoled", "island", null, null, null, true), Look());
+        Assert.Contains(Config.DefaultTheme, UserController.Themes);
+        Assert.Contains(Config.DefaultLayout, UserController.Layouts);
+    }
+
+    [Fact]
+    public void ChoicesOfUsersAndAdministratorsWinOverTheDefaults()
+    {
+        Config.DefaultTheme = "forest";
+        Config.DefaultLayout = "sheet";
+        Assert.Equal(("forest", "sheet", null, null, null, true), Look());
+
+        AsAlice().SavePreferences(new PreferencesRequest("midnight", "spotlight", "#ff0000", true));
+        Assert.Equal(("midnight", "spotlight", "midnight", "spotlight", "#ff0000", true), Look());
+
+        // Only one of them picked: the other one follows the default.
+        AsAlice().SavePreferences(new PreferencesRequest("neon", null, null, true));
+        Assert.Equal(("neon", "sheet", "neon", null, null, true), Look());
+    }
+
+    [Fact]
+    public void TurningPopupsOffDoesNotFreezeTheDefaults()
+    {
+        AsAlice().SavePreferences(new PreferencesRequest(null, null, null, false));
+        Config.DefaultTheme = "aurora";
+        Assert.Equal(("aurora", "island", null, null, null, false), Look());
+    }
+
+    [Fact]
+    public void ALookSetByTheAdministratorKeepsTheChoiceOfTheUserForLater()
+    {
+        AsAlice().SavePreferences(new PreferencesRequest("cinema", "toast", "#00ff00", true));
+        Config.AllowUserAppearance = false;
+        Assert.Equal(("amoled", "island", null, null, null, true), Look());
+
+        // The page of a version before this one sends the look it shows.
+        AsAlice().SavePreferences(new PreferencesRequest("amoled", "island", null, false));
+        Config.AllowUserAppearance = true;
+        Assert.Equal(("cinema", "toast", "cinema", "toast", "#00ff00", false), Look());
+    }
+
+    [Fact]
     public async Task ATitleSeerrCannotLookUpDoesNotHoldUpTheOthers()
     {
         await ConnectSeerr();
@@ -317,12 +361,22 @@ public sealed class ServiceTests : IDisposable
         .Where(i => query.HasAnyProviderId is not { Count: > 0 } ids || ids.Any(p => i.ProviderIds.GetValueOrDefault(p.Key) == p.Value))
         .ToList();
 
-    private ActionResult<object> Wish(string title)
+    private UserController AsAlice()
     {
         var controller = _services.GetRequiredService<UserController>();
         var identity = new ClaimsIdentity([new Claim("Jellyfin-UserId", _alice.Id.ToString("N"))]);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) } };
-        return controller.AddWish(new WishRequest(title, "movie", null, null));
+        return controller;
+    }
+
+    private ActionResult<object> Wish(string title) => AsAlice().AddWish(new WishRequest(title, "movie", null, null));
+
+    /// <summary>What the web page gets: theme, popup style, and the parts of it that the user picked.</summary>
+    private (string? Theme, string? Layout, string? OwnTheme, string? OwnLayout, string? Accent, bool Popups) Look()
+    {
+        var look = JsonSerializer.SerializeToElement(AsAlice().Me().Value).GetProperty("appearance");
+        return (look.GetProperty("theme").GetString(), look.GetProperty("layout").GetString(), look.GetProperty("ownTheme").GetString(),
+            look.GetProperty("ownLayout").GetString(), look.GetProperty("accent").GetString(), look.GetProperty("popups").GetBoolean());
     }
 
     public class Proxy : DispatchProxy

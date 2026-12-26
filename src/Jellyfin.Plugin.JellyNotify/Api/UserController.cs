@@ -81,6 +81,9 @@ public partial class UserController : ControllerBase
                     theme = user.Theme ?? config.DefaultTheme,
                     layout = user.Layout ?? config.DefaultLayout,
                     accent = user.Accent,
+                    // Only what the user picked. The page sends this back, so that a default never turns into a choice.
+                    ownTheme = user.Theme,
+                    ownLayout = user.Layout,
                     popups = user.Popups,
                     customizable = config.AllowUserAppearance,
                     themes = Themes,
@@ -151,12 +154,19 @@ public partial class UserController : ControllerBase
             return BadRequest();
         }
 
-        _store.Write(s => s.Preferences[userId.ToString("N")] = new Preferences
+        var key = userId.ToString("N");
+        var mayChoose = Plugin.Instance!.Configuration.AllowUserAppearance;
+        _store.Write(s =>
         {
-            Theme = Themes.Contains(request.Theme) ? request.Theme : null,
-            Layout = Layouts.Contains(request.Layout) ? request.Layout : null,
-            Accent = request.Accent is not null && Color().IsMatch(request.Accent) ? request.Accent : null,
-            Popups = request.Popups,
+            // While the administrator sets the look, the earlier choice of the user is kept for later.
+            var own = s.Preferences.GetValueOrDefault(key) ?? new Preferences();
+            s.Preferences[key] = new Preferences
+            {
+                Theme = !mayChoose ? own.Theme : Themes.Contains(request.Theme) ? request.Theme : null,
+                Layout = !mayChoose ? own.Layout : Layouts.Contains(request.Layout) ? request.Layout : null,
+                Accent = !mayChoose ? own.Accent : request.Accent is not null && Color().IsMatch(request.Accent) ? request.Accent : null,
+                Popups = request.Popups,
+            };
         });
         _live.Touch(userId);
         return NoContent();

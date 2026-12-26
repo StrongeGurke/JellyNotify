@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Jellyfin.Plugin.JellyNotify.Configuration;
 using Jellyfin.Plugin.JellyNotify.Services;
 using Microsoft.AspNetCore.Http;
 using Xunit;
@@ -187,5 +188,27 @@ public class Tests
         File.WriteAllText(path, "{broken");
         Assert.Empty(new Store(path).Read(s => s.Seen));
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "state.json.broken-*"));
+    }
+
+    [Theory]
+    [InlineData("", "amoled", "island")]
+    [InlineData("<DefaultTheme>midnight</DefaultTheme><DefaultLayout>spotlight</DefaultLayout>", "midnight", "spotlight")]
+    [InlineData("<DefaultTheme>neon</DefaultTheme>", "neon", "island")]
+    public void AnUpdateKeepsTheSavedLook(string saved, string theme, string layout)
+    {
+        // Jellyfin stores the configuration with this serializer.
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
+        var config = (PluginConfiguration)serializer.Deserialize(new StringReader($"<PluginConfiguration>{saved}</PluginConfiguration>"))!;
+        Assert.Equal((theme, layout), (config.DefaultTheme, config.DefaultLayout));
+    }
+
+    [Fact]
+    public void PreferencesOfEarlierVersionsAreKept()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory().FullName, "state.json");
+        File.WriteAllText(path, """{"Preferences":{"a":{"Theme":"midnight","Layout":"spotlight","Accent":"#123456","Popups":false},"b":{"Popups":true}}}""");
+        var saved = new Store(path).Read(s => s.Preferences);
+        Assert.Equal(("midnight", "spotlight", "#123456", false), (saved["a"].Theme, saved["a"].Layout, saved["a"].Accent, saved["a"].Popups));
+        Assert.Equal((null, null), (saved["b"].Theme, saved["b"].Layout));
     }
 }
