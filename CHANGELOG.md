@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.2.0] - 2026-12-26
+
+A new default look, and popups that fit every screen.
+
+- **New defaults: the AMOLED theme and the Island popup style**, instead of Midnight and Spotlight. This applies to new installations. An update keeps the theme and style saved on your server and everything your users picked. To switch, choose AMOLED and Island under **Appearance** in the settings. All themes and styles are still there.
+- **Island, reworked**: no more scrollbar while the confetti flies, a layout of its own for phones, and it now shows the text of a message instead of only its title.
+- **Close button**: the cross is exactly in the middle of its button, sits evenly in its corner, and stays in place when a long message scrolls.
+- Banner: no more scrollbar either.
+- Popups leave the way they came, or in the direction you swipe them. A small counter in every style shows how many more are waiting.
+- Long titles are shortened instead of filling the screen.
+- Better readable buttons in Midnight, Neon, Sunset and Cinema.
+- Panel: the tabs fit on small phones, the remove button is round and large enough for a finger, and notches are respected.
+- Settings page: the preview is only as tall as the chosen style needs.
+- Fixed: turning popups on or off no longer saves the default look as your own choice, and no longer erases your choice while the administrator sets the look.
+
 ## [1.1.1] - 2026-12-25
 
 Reliability: fixes for missed, false and mixed up notifications.

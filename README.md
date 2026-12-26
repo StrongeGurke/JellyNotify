@@ -43,7 +43,7 @@ Tested with a real Seerr 3.5 connection; Ombi, Sonarr and Radarr are tested agai
 - **Popups** with artwork when a request is ready or declined, never during playback.
 - **Live**: a popup appears the moment the title is there, without reloading.
 - **Notification bell** with history and unread badge.
-- **Nine themes** (Jellyfin, Midnight, Aurora, Cinema, AMOLED, Daylight, Neon, Sunset, Forest), **five popup styles** (spotlight, island, toast, banner, sheet) and an own accent color. You set the default, users may pick their own.
+- **Nine themes** (Jellyfin, Midnight, Aurora, Cinema, AMOLED, Daylight, Neon, Sunset, Forest), **five popup styles** (spotlight, island, toast, banner, sheet) and an own accent color. New installations start with AMOLED and Island; you set the default, users may pick their own.
 - **Waits for the library**: the message is sent when Jellyfin really has the title.
 - **Optional wishlist** for servers without a request app. Wishes are fulfilled automatically when the title shows up.
 - **English and German**, by the language of each user.

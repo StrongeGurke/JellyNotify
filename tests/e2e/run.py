@@ -138,7 +138,7 @@ def run(abi, plugin_dir, work, tag, keep):
     docker("run", "-d", "--name", tag + "-fake", "--network", tag, "--network-alias", "fake", "-v", data + ":/data:ro",
            "-v", HERE + ":/app:ro", "python:3.12-alpine", "python3", "-I", "/app/fake_requests.py")
     docker("run", "-d", "--name", tag + "-jf", "--network", tag, "-p", "127.0.0.1::8096", "--user", "%d:%d" % (os.getuid(), os.getgid()),
-           "-v", config + ":/config", "-v", media + ":/media", "--tmpfs", "/cache:mode=1777", image)
+           "-v", config + ":/config", "-v", media + ":/media", "--tmpfs", "/cache:mode=1777", "--memory", "2g", "--cpus", "2", image)
     jf = Jellyfin("http://" + docker("port", tag + "-jf", "8096/tcp").splitlines()[0])
 
     print("Jellyfin " + abi)
@@ -290,12 +290,14 @@ def run(abi, plugin_dir, work, tag, keep):
     ok("a message reaches everyone", "Maintenance" in titles() and "Maintenance" in titles("admin"))
 
     jf.login("alice")
+    look = jf.api("/JellyNotify/Me")["appearance"]
+    ok("a new installation starts with AMOLED and Island", (look["theme"], look["layout"], look.get("ownTheme"), look.get("ownLayout")) == ("amoled", "island", None, None), look)
     jf.api("/JellyNotify/Me/Preferences", "POST", {"theme": "neon", "layout": "toast", "accent": "#ff0000", "popups": True})
     look = jf.api("/JellyNotify/Me")["appearance"]
     ok("users keep their own look", (look["theme"], look["layout"], look["accent"]) == ("neon", "toast", "#ff0000"), look)
     jf.api("/JellyNotify/Me/Preferences", "POST", {"theme": "<script>", "layout": "x", "accent": "red;}", "popups": False})
     look = jf.api("/JellyNotify/Me")["appearance"]
-    ok("invalid choices fall back to the defaults", (look["theme"], look["layout"], look.get("accent"), look["popups"]) == ("midnight", "spotlight", None, False), look)
+    ok("invalid choices fall back to the defaults", (look["theme"], look["layout"], look.get("accent"), look["popups"]) == ("amoled", "island", None, False), look)
     ids = [n["id"] for n in jf.api("/JellyNotify/Me")["notifications"]]
     jf.api("/JellyNotify/Me/Read", "POST", {"ids": ids})
     # A page that waits is told at once, and only when something changed for its own user.
